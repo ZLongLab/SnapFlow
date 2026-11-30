@@ -355,13 +355,19 @@ class SettingsDialog(QDialog):
 
     def clear_copy_history(self):
         ctrl = self.controller or getattr(self.window, 'capture_controller', None)
-        if ctrl is not None and hasattr(ctrl, 'clear_copy_history'):
-            removed = ctrl.clear_copy_history()
-        else:
-            from .capture_hud import CaptureHistory
-            removed = CaptureHistory(self.window.home).clear()
-            if hasattr(self.window, 'refresh_recent'):
-                self.window.refresh_recent()
+        try:
+            if ctrl is not None and hasattr(ctrl, 'clear_copy_history'):
+                removed = ctrl.clear_copy_history()
+            else:
+                from .capture_hud import CaptureHistory
+                try:
+                    removed = CaptureHistory(self.window.home).clear()
+                finally:
+                    self.window.refresh_recent()
+        except OSError as exc:
+            self.status.setStyleSheet(f"color:{self._pal['error']};font-size:12px;")
+            self.status.setText(str(exc))
+            return
         self.status.setStyleSheet(f"color:{self._pal['muted']};font-size:12px;")
         self.status.setText(f'已清空 {removed} 条本机剪贴历史记录' if removed else '当前没有可清空的剪贴历史记录')
 

@@ -24,7 +24,8 @@ from .capture_icons import line_icon
 from .capture_markup import style_of
 from .capture_style import build_capture_qss
 from .capture_tools import COLOR_CHOICES, COLORS, normalize_tools
-from .selection_overlay import PANEL_STYLE
+from .capture_material import ACTIVE_ICON_COLOR, ICON_COLOR
+from .selection_overlay import CleanSpinBox, PANEL_STYLE
 from .windows_identity import apply_titlebar_theme
 
 
@@ -227,6 +228,7 @@ class LongImageEditor(QDialog):
         tools.setSpacing(4)
         self.tool_group = QButtonGroup(self)
         self.tool_buttons = {}
+        self._tool_icons = {}
         for kind, title_tip, icon in [
             ('view', '浏览 · 拖动上下查看', 'cursor'),
             ('select', '选择 / 移动标注', 'cursor'),
@@ -242,9 +244,10 @@ class LongImageEditor(QDialog):
             b.setCheckable(True)
             b.setFixedHeight(32)
             if kind != 'view':
-                b.setIcon(line_icon(icon, '#edf5f0'))
-                b.setIconSize(QSize(19, 19))
+                b.setIcon(line_icon(icon, ICON_COLOR))
+                b.setIconSize(QSize(18, 18))
                 b.setFixedWidth(32)
+                self._tool_icons[kind] = icon
             b.setToolTip(title_tip)
             b.setAccessibleName(title_tip)
             b.clicked.connect(lambda checked=False, value=kind: self.set_tool(value))
@@ -280,10 +283,10 @@ class LongImageEditor(QDialog):
             row.setContentsMargins(4, 0, 0, 0)
             row.setSpacing(3)
             row.addWidget(QLabel(caption))
-            spin = QSpinBox()
+            spin = CleanSpinBox()
             spin.setRange(low, high)
             spin.setValue(value)
-            spin.setFixedWidth(50)
+            spin.setFixedSize(54, 24)
             spin.setAccessibleName(caption)
             spin.valueChanged.connect(lambda val, name=key: self.style(**{name: val}))
             row.addWidget(spin)
@@ -295,8 +298,8 @@ class LongImageEditor(QDialog):
         self.undo_button = QPushButton()
         self.redo_button = QPushButton()
         for b, icon, tip in [(self.undo_button, 'undo', '撤销 · Ctrl+Z'), (self.redo_button, 'redo', '重做 · Ctrl+Y')]:
-            b.setIcon(line_icon(icon, '#edf5f0'))
-            b.setIconSize(QSize(19, 19))
+            b.setIcon(line_icon(icon, ICON_COLOR))
+            b.setIconSize(QSize(18, 18))
             b.setFixedSize(32, 32)
             b.setToolTip(tip)
             b.setAccessibleName(tip)
@@ -399,6 +402,10 @@ class LongImageEditor(QDialog):
         self.canvas.selected_index = None
         if kind in self.tool_buttons:
             self.tool_buttons[kind].setChecked(True)
+        for k, icon_name in self._tool_icons.items():
+            btn = self.tool_buttons.get(k)
+            if btn is not None:
+                btn.setIcon(line_icon(icon_name, ACTIVE_ICON_COLOR if btn.isChecked() else ICON_COLOR))
         self.canvas.setCursor(
             Qt.CursorShape.BlankCursor
             if kind == 'mask'

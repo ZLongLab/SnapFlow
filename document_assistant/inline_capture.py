@@ -146,8 +146,8 @@ class InlineAnnotationCanvas(AnnotationCanvas):
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.setPen(QPen(QColor(SELECTION_COLOR), 1.5))
         painter.drawRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5))
-        painter.setPen(QPen(QColor(HANDLE_COLOR), 1.2))
-        painter.setBrush(QColor('#e5f5ff'))
+        painter.setPen(QPen(QColor(HANDLE_COLOR), 1.4))
+        painter.setBrush(QColor('#ffffff'))
         x, y = self.width() / 2, self.height() / 2
         for point in (
             QPointF(0, 0), QPointF(x, 0), QPointF(self.width(), 0), QPointF(self.width(), y),

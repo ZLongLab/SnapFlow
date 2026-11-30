@@ -58,15 +58,18 @@ class UnifiedCaptureToolbarTests(unittest.TestCase):
 
     def test_mode_picker_is_inside_bottom_panel_before_and_after_selection(self):
         overlay=self.overlay()
-        self.assertTrue(overlay.actions.isVisible())
-        self.assertGreater(overlay.actions.y(),overlay.height()//2)
+        self.assertTrue(overlay.modes.isVisible())
+        self.assertGreater(overlay.modes.y(),overlay.height()//2)
         for button in overlay.mode_buttons.values():
-            self.assertTrue(overlay.actions.isAncestorOf(button))
+            self.assertTrue(overlay.modes.isAncestorOf(button))
         self.select(overlay)
         for button in overlay.mode_buttons.values():
-            self.assertTrue(overlay.actions.isAncestorOf(button))
+            self.assertTrue(overlay.modes.isAncestorOf(button))
             self.assertTrue(button.isVisible())
+        # Bottom editing capsule sits below selection and aligns flush with selection right edge;
+        # mode capsule docks vertically along the right side of the selection box.
         self.assertGreater(overlay.actions.y(),overlay.selection_rect().bottom())
+        self.assertGreater(overlay.modes.x(),overlay.selection_rect().right())
 
     def test_mode_switching_keeps_selection_and_annotations_and_audio_option(self):
         overlay=self.overlay();self.select(overlay);selection=overlay.selection_rect()
@@ -91,12 +94,18 @@ class UnifiedCaptureToolbarTests(unittest.TestCase):
                             if mode=='photo':overlay.set_tool(tool)
                             overlay.position_actions();self.app.processEvents()
                             self.assertTrue(overlay.rect().contains(overlay.actions.geometry()))
-                            buttons=[*overlay.mode_buttons.values(),overlay.cancel_button,overlay.confirm_button]
-                            if mode=='photo':buttons += [*overlay.tool_buttons.values(),overlay.save_button]
-                            if mode=='video':buttons += [overlay.video_audio_combo]
-                            for button in buttons:
+                            self.assertTrue(overlay.rect().contains(overlay.modes.geometry()))
+                            self.assertFalse(overlay.actions.geometry().intersects(overlay.modes.geometry()))
+                            action_buttons=[overlay.cancel_button,overlay.confirm_button]
+                            if mode=='photo':action_buttons += [*overlay.tool_buttons.values(),overlay.save_button]
+                            for button in action_buttons:
                                 point=button.mapTo(overlay.actions,QPoint())
                                 self.assertTrue(overlay.actions.rect().contains(QRect(point,button.size())),(width,mode,tool,button.geometry()))
+                            mode_controls=[*overlay.mode_buttons.values()]
+                            if mode=='video':mode_controls += [overlay.video_audio_combo]
+                            for control in mode_controls:
+                                point=control.mapTo(overlay.modes,QPoint())
+                                self.assertTrue(overlay.modes.rect().contains(QRect(point,control.size())),(width,mode,tool,control.geometry()))
                 overlay.close()
 
 

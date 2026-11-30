@@ -8,6 +8,7 @@ import math
 import marshal
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import sys
 import time
 import uuid
@@ -768,51 +769,12 @@ class LongCaptureSession(QObject):
             return
         try:
             target = self.diagnostic_home / 'capture-diagnostics' / (datetime.now().strftime('%Y%m%d_%H%M%S_') + uuid.uuid4().hex[:8])
-            target.mkdir(parents=True, exist_ok=False)
-            images = {
-                'reference.png': failure['reference'],
-                'first-failed.png': failure['first'],
-                'latest-reference.png': failure['latest_reference'],
-                'latest-failed.png': failure['latest'],
-                'captured.png': self.stitcher.image(),
-            }
-            context = []
-            for index, sample in enumerate(failure['context']):
-                filename = f'context-{index:02}.png'
-                images[filename] = sample['image']
-                context.append({'file': filename, **sample['event']})
-            for name, image in images.items():
-                if not image.save(str(target / name), 'PNG'):
-                    raise OSError('无法保存诊断画面：' + name)
-            from . import long_stitch
-            source = Path(long_stitch.__file__)
-            report = {
-                'format_version': 1,
-                'scope': '用户主动保存的长截图选区；不上传',
-                'source': str(source),
-                'source_sha256': hashlib.sha256(source.read_bytes()).hexdigest(),
-                'loaded_code_sha256': hashlib.sha256(
-                    marshal.dumps(long_stitch.VerticalStitcher.append.__code__)
-                    + marshal.dumps(long_stitch.vertical_shift.__code__)
-                    + marshal.dumps(long_stitch._verify_shift.__code__)
-                ).hexdigest(),
-                'python': sys.version,
-                'device_pixel_ratio': self.screen.devicePixelRatio() if hasattr(self.screen, 'devicePixelRatio') else None,
-                'region': [self.rect.x(), self.rect.y(), self.rect.width(), self.rect.height()],
-                'image_size': [failure['first'].width(), failure['first'].height()],
-                'first_failure': failure['first_event'],
-                'latest_failure': failure['latest_event'],
-                'context': context,
-                'current_capture': {
-                    'file': 'captured.png',
-                    'position': self.stitcher.position,
-                    'top': self.stitcher.top,
-                    'bottom': self.stitcher.bottom,
-                    'height': self.stitcher.height,
-                },
-                'recent_results': list(self.trace),
-            }
-            (target / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with TemporaryDirectory(dir=target.parent) as staging:
+                bundle = Path(staging) / 'report'
+                bundle.mkdir()
+                self._write_diagnostic_report(bundle, failure)
+                bundle.rename(target)
             self.diagnostic_path = target
             self.controls.diagnostic_hint.setText('诊断已保存到本机')
             self.controls.diagnostic_hint.setToolTip(str(target))
@@ -821,6 +783,58 @@ class LongCaptureSession(QObject):
         except Exception as exc:
             self.controls.diagnostic_hint.setText('保存失败，请重试')
             self.controls.diagnostic_hint.setToolTip(str(exc))
+
+    def _write_diagnostic_report(self, target, failure):
+        images = {
+            'reference.png': failure['reference'],
+            'first-failed.png': failure['first'],
+            'latest-reference.png': failure['latest_reference'],
+            'latest-failed.png': failure['latest'],
+            'captured.png': self.stitcher.image(),
+        }
+        context = []
+        for index, sample in enumerate(failure['context']):
+            filename = f'context-{index:02}.png'
+            images[filename] = sample['image']
+            context.append({'file': filename, **sample['event']})
+        for name, image in images.items():
+            if not image.save(str(target / name), 'PNG'):
+                raise OSError('无法保存诊断画面：' + name)
+        from . import long_stitch
+        source = getattr(long_stitch, '__file__', None)
+        source_hash = None
+        if source and Path(source).suffix == '.py':
+            try:
+                source_hash = hashlib.sha256(Path(source).read_bytes()).hexdigest()
+            except OSError:
+                pass  # Frozen builds can expose a virtual module path.
+        report = {
+            'format_version': 1,
+            'scope': '用户主动保存的长截图选区；不上传',
+            'source': str(source) if source else None,
+            'source_sha256': source_hash,
+            'loaded_code_sha256': hashlib.sha256(
+                marshal.dumps(long_stitch.VerticalStitcher.append.__code__)
+                + marshal.dumps(long_stitch.vertical_shift.__code__)
+                + marshal.dumps(long_stitch._verify_shift.__code__)
+            ).hexdigest(),
+            'python': sys.version,
+            'device_pixel_ratio': self.screen.devicePixelRatio() if hasattr(self.screen, 'devicePixelRatio') else None,
+            'region': [self.rect.x(), self.rect.y(), self.rect.width(), self.rect.height()],
+            'image_size': [failure['first'].width(), failure['first'].height()],
+            'first_failure': failure['first_event'],
+            'latest_failure': failure['latest_event'],
+            'context': context,
+            'current_capture': {
+                'file': 'captured.png',
+                'position': self.stitcher.position,
+                'top': self.stitcher.top,
+                'bottom': self.stitcher.bottom,
+                'height': self.stitcher.height,
+            },
+            'recent_results': list(self.trace),
+        }
+        (target / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
 
     def finish(self, warning=''):
         if self.done:

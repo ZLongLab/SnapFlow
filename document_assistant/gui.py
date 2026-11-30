@@ -395,7 +395,7 @@ class ThumbnailCanvas(QWidget):
             else:
                 p.setPen(QColor("#64748b"))
                 p.drawText(rect, Qt.AlignmentFlag.AlignCenter, "无法预览图片")
-            badge_text = self.dims_text or "PNG"
+            badge_text = self.dims_text or self.path.suffix.lstrip(".").upper() or "PNG"
             badge_bg = QColor(15, 23, 42, 190) if self.dark else QColor(255, 255, 255, 225)
             badge_fg = QColor("#f8fafc") if self.dark else QColor("#1e293b")
 
@@ -472,9 +472,9 @@ class GalleryCard(QFrame):
         actions.setSpacing(6)
         if is_video:
             for label, handler in (
-                ("播放", lambda p=path: window.open_path(p)),
-                ("复制文件", lambda p=path: window.copy_recent_file(p)),
-                ("所在目录", lambda p=path: window.open_path(p.parent)),
+                ("播放", lambda: window.open_path(path)),
+                ("复制文件", lambda: window.copy_recent_file(path)),
+                ("所在目录", lambda: window.open_path(path.parent)),
             ):
                 btn = QPushButton(label)
                 btn.setObjectName("cardAction")
@@ -483,10 +483,10 @@ class GalleryCard(QFrame):
                 actions.addWidget(btn, 1)
         elif is_history:
             for label, handler in (
-                ("复制", lambda p=path: window.copy_recent_image(p)),
-                ("贴图", lambda p=path: window.pin_recent_image(p)),
-                ("美化", lambda p=path: window.beautify_recent_image(p)),
-                ("保存", lambda p=path: window.save_history_image(p)),
+                ("复制", lambda: window.copy_recent_image(path)),
+                ("贴图", lambda: window.pin_recent_image(path)),
+                ("美化", lambda: window.beautify_recent_image(path)),
+                ("保存", lambda: window.save_history_image(path)),
             ):
                 btn = QPushButton(label)
                 btn.setObjectName("cardAction")
@@ -495,10 +495,10 @@ class GalleryCard(QFrame):
                 actions.addWidget(btn, 1)
         else:
             for label, handler in (
-                ("复制", lambda p=path: window.copy_recent_image(p)),
-                ("贴图", lambda p=path: window.pin_recent_image(p)),
-                ("美化", lambda p=path: window.beautify_recent_image(p)),
-                ("标注", lambda p=path: window.edit_recent_image(p)),
+                ("复制", lambda: window.copy_recent_image(path)),
+                ("贴图", lambda: window.pin_recent_image(path)),
+                ("美化", lambda: window.beautify_recent_image(path)),
+                ("标注", lambda: window.edit_recent_image(path)),
             ):
                 btn = QPushButton(label)
                 btn.setObjectName("cardAction")
@@ -910,9 +910,9 @@ class MainWindow(QMainWindow):
                         if not child.is_file():
                             continue
                         ext = child.suffix.lower()
-                        if ext not in (".png", ".mp4"):
+                        if ext not in (".png", ".jpg", ".jpeg", ".mp4"):
                             continue
-                        if self.current_filter == "image" and ext != ".png":
+                        if self.current_filter == "image" and ext == ".mp4":
                             continue
                         if self.current_filter == "video" and ext != ".mp4":
                             continue
@@ -922,7 +922,7 @@ class MainWindow(QMainWindow):
                     entries = []
             entries.sort(key=lambda item: item[0], reverse=True)
 
-        items = entries[:18]
+        items = entries if is_history else entries[:18]
         self.recent_count.setText(f"最近 {len(items)} 项" if items else "暂无记录")
 
         dark = self.theme_name == "dark"
@@ -1057,8 +1057,18 @@ class MainWindow(QMainWindow):
 
     def delete_recent_file(self, path: Path, *, is_history: bool = False):
         if is_history:
-            CaptureHistory(self.home).delete(path)
-            self.statusBar().showMessage(f"已移除历史记录：{path.name}", 4000)
+            history = CaptureHistory(self.home)
+            legacy = history.is_legacy(path)
+            if legacy and QMessageBox.question(
+                self, "移除旧版历史", f"旧版记录没有来源标记。确定删除这个文件？\n{path}",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel,
+            ) != QMessageBox.StandardButton.Yes:
+                return
+            if history.delete(path, confirmed_legacy=legacy):
+                self.statusBar().showMessage(f"已移除历史记录：{path.name}", 4000)
+            else:
+                self.statusBar().showMessage(f"移除失败，请检查文件是否已更改、只读或被占用：{path.name}", 6000)
             self.refresh_recent()
             return
         reply = QMessageBox.question(

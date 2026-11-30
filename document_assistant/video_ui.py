@@ -237,29 +237,43 @@ class VideoPreview(QDialog):
         self.player.setSource(QUrl())
 
     def save(self):
+        # Clipboard retries process Qt events, including another save shortcut.
+        if not self.save_button.isEnabled():
+            return
+        self.save_button.setEnabled(False)
         try:
-            self.saved_path = save_video(self.path, self.controller.settings['directory'])
+            copied = self._save_and_copy()
+        finally:
+            self.save_button.setEnabled(True)
+        if copied:
+            self.controller.notify('视频已保存并复制文件', self.saved_path.name + ' · 可直接 Ctrl+V 发送')
+            self.accept()
+
+    def _save_and_copy(self):
+        try:
+            if self.saved_path is None:
+                self.saved_path = save_video(self.path, self.controller.settings['directory'])
+                self.controller.last_video = self.saved_path
+                if hasattr(self.controller, '_notify_window_refresh'):
+                    self.controller._notify_window_refresh()
         except Exception as exc:
             self.error.setText('保存失败：' + str(exc) + '。视频仍在，请重试。')
             self.error.show()
-            return
-        self.controller.last_video = self.saved_path
-        copied = False
+            return False
         try:
             from .screen_capture import copy_file_to_clipboard
             copy_file_to_clipboard(self.saved_path)
-            copied = True
-        except Exception:
-            pass
-        if hasattr(self.controller, '_notify_window_refresh'):
-            self.controller._notify_window_refresh()
-        self.controller.notify(
-            '视频已保存并复制文件' if copied else '视频已保存',
-            self.saved_path.name + (' · 可直接 Ctrl+V 发送' if copied else ''),
-        )
-        self.accept()
+        except Exception as exc:
+            self.error.setText(f'视频已保存到 {self.saved_path}。复制失败：{exc}')
+            self.error.show()
+            self.save_button.setText('重试复制文件')
+            self.discard_button.setText('关闭')
+            return False
+        return True
 
     def reject(self):
+        if not self.save_button.isEnabled():
+            return
         if (
             not self.saved_path
             and QMessageBox.question(

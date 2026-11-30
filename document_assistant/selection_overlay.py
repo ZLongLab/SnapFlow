@@ -5,6 +5,7 @@ from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, Signal, QSize
 from PySide6.QtGui import QColor, QCursor, QPainter, QPen, QPixmap, QFont, QShortcut, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
+    QBoxLayout,
     QWidget,
     QPushButton,
     QHBoxLayout,
@@ -12,6 +13,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QButtonGroup,
     QLabel,
+    QSizePolicy,
     QSpinBox,
     QComboBox,
 )
@@ -28,6 +30,7 @@ from .capture_material import (
     CORNER_COLOR,
     HANDLE_COLOR,
     ICON_COLOR,
+    ACTIVE_ICON_COLOR,
     MUTED_ICON_COLOR,
     paint_panel_shadows,
 )
@@ -47,7 +50,7 @@ class SizeDotButton(QPushButton):
         self._radius = radius
         self.setObjectName('sizePreset')
         self.setCheckable(True)
-        self.setFixedSize(26, 26)
+        self.setFixedSize(24, 24)
         self.setToolTip(tooltip)
 
     def paintEvent(self, event):
@@ -55,8 +58,29 @@ class SizeDotButton(QPushButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor('#eef7ff' if self.isChecked() else '#b9cfdf'))
+        p.setBrush(QColor('#4f46e5' if self.isChecked() else '#4b5563'))
         p.drawEllipse(QPointF(self.width() / 2, self.height() / 2), self._radius, self._radius)
+        p.end()
+
+
+class CleanSpinBox(QSpinBox):
+    """QSpinBox with crisp antialiased vector chevrons matching mist-white glass."""
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor('#4b5563'), 1.35, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        cx = self.width() - 8.5
+        mid = self.height() / 2.0
+        # Up chevron
+        uy = mid * 0.52
+        p.drawLine(QPointF(cx - 2.6, uy + 1.4), QPointF(cx, uy - 1.3))
+        p.drawLine(QPointF(cx, uy - 1.3), QPointF(cx + 2.6, uy + 1.4))
+        # Down chevron
+        dy = mid + mid * 0.48
+        p.drawLine(QPointF(cx - 2.6, dy - 1.4), QPointF(cx, dy + 1.3))
+        p.drawLine(QPointF(cx, dy + 1.3), QPointF(cx + 2.6, dy - 1.4))
         p.end()
 
 
@@ -119,64 +143,31 @@ class SelectionOverlay(QWidget):
         self.saved_path = self.saved_image = None
         self.tool_preferences = normalize_tools(preferences)
 
-        self.actions = CaptureGlassPanel(self)
+        # Transparent bottom dock hosting the editing/action capsule (+ floating style sub-capsule)
+        self.actions = QWidget(self)
+        self.actions.setObjectName('captureDock')
+        self.actions.setStyleSheet('QWidget#captureDock { background:transparent; border:0; }')
         self.actions.setCursor(Qt.CursorShape.ArrowCursor)
         self.toolbar_layout = QVBoxLayout(self.actions)
-        self.toolbar_layout.setContentsMargins(9, 8, 9, 8)
+        self.toolbar_layout.setContentsMargins(0, 0, 0, 0)
         self.toolbar_layout.setSpacing(6)
 
-        self.action_layout = QHBoxLayout()
-        self.action_layout.setContentsMargins(0, 0, 0, 0)
-        self.action_layout.setSpacing(4)
-        self.toolbar_layout.addLayout(self.action_layout)
         self._modes_stacked = False
+        self._modes_side = None
+        self._modes_vertical = False
 
-        # Capture mode capsule (截图 / 长截图 / 视频)
-        self.modes = QWidget(self.actions)
-        self.modes.setObjectName('captureModes')
-        modes = QHBoxLayout(self.modes)
-        modes.setContentsMargins(0, 0, 0, 0)
-        modes.setSpacing(3)
-        self.mode_group = QButtonGroup(self)
-        self.mode_buttons = {}
-        for key, label in [('photo', '截图'), ('long', '长截图'), ('video', '视频')]:
-            button = QPushButton(label)
-            button.setObjectName('modePill')
-            button.setCheckable(True)
-            button.setMinimumWidth(62)
-            button.setFixedHeight(32)
-            self.mode_group.addButton(button)
-            modes.addWidget(button)
-            button.clicked.connect(lambda checked=False, value=key: self.set_mode(value, True))
-            self.mode_buttons[key] = button
-        self.mode_buttons['photo'].setChecked(True)
-
-        self.video_audio_combo = QComboBox()
-        self.video_audio_combo.setObjectName('captureAudio')
-        self.video_audio_combo.addItem('无声', 'silent')
-        self.video_audio_combo.addItem('有声（电脑声音）', 'system')
-        self.video_audio_combo.setAccessibleName('录屏声音')
-        self.video_audio_combo.setToolTip('有声：录入默认播放设备的电脑声音，不录麦克风；无声：只录画面')
-        self.video_audio_combo.setFixedHeight(32)
-        self.video_audio_combo.setMinimumWidth(124)
-        self.video_audio_combo.currentIndexChanged.connect(
-            lambda: self.set_video_audio_mode(self.video_audio_combo.currentData(), True)
-        )
-        modes.addWidget(self.video_audio_combo)
-        self.video_audio_combo.hide()
-
-        self.modes_divider = QFrame()
-        self.modes_divider.setObjectName('selectionDivider')
-        self.modes_divider.setFixedSize(1, 20)
-        modes.addWidget(self.modes_divider)
-        self.hint_label = QLabel()
-        self.hint_label.setObjectName('selectionHint')
-        modes.addWidget(self.hint_label)
+        # Primary Capsule (bottom, right-aligned to selection box): Annotation tools + utils + cancel / confirm
+        self.primary_capsule = CaptureGlassPanel(self, self.actions, radius=12, object_name='selectionPanel')
+        self.primary_capsule.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        self.action_layout = QHBoxLayout(self.primary_capsule)
+        self.action_layout.setContentsMargins(7, 6, 7, 6)
+        self.action_layout.setSpacing(3)
         self.action_layout.setSizeConstraint(QHBoxLayout.SizeConstraint.SetNoConstraint)
+        self.toolbar_layout.addWidget(self.primary_capsule, 0, Qt.AlignmentFlag.AlignRight)
 
-        # Row 1: Unified Smart Pointer + 7 annotation tools (stable main-row width)
         self.photo_controls = []
         self.tool_buttons = {}
+        self._tool_icon_names = {}
         self.tool_group = QButtonGroup(self)
         for key, title, icon in [
             ('view', '智能指针 (V) · 移动选区 / 点选标注', 'cursor'),
@@ -188,23 +179,25 @@ class SelectionOverlay(QWidget):
             ('step', '序号 (N) · 点击依次标注 ①②③', 'step'),
             ('mask', '马赛克 (M) · 按住拖动涂抹打码', 'mask'),
         ]:
-            button = QPushButton()
-            button.setFixedSize(32, 32)
+            button = QPushButton(self.primary_capsule)
+            button.setFixedSize(30, 30)
             button.setCheckable(True)
             button.setToolTip(title)
             button.setAccessibleName(title)
             button.setIcon(line_icon(icon, ICON_COLOR))
-            button.setIconSize(QSize(19, 19))
+            button.setIconSize(QSize(17, 17))
             button.clicked.connect(lambda checked=False, value=key: self.set_tool(value))
             self.tool_group.addButton(button)
             self.tool_buttons[key] = button
+            self._tool_icon_names[key] = icon
             self.action_layout.addWidget(button)
             self.photo_controls.append(button)
         self.tool_buttons['view'].setChecked(True)
+        self._refresh_tool_icons()
 
-        self.tool_divider = QFrame()
+        self.tool_divider = QFrame(self.primary_capsule)
         self.tool_divider.setObjectName('selectionDivider')
-        self.tool_divider.setFixedSize(1, 20)
+        self.tool_divider.setFixedSize(1, 16)
         self.action_layout.addWidget(self.tool_divider)
         self.photo_controls.append(self.tool_divider)
 
@@ -212,10 +205,10 @@ class SelectionOverlay(QWidget):
             ('撤销', 'undo', 'undo_button', self.undo),
             ('重做', 'redo', 'redo_button', self.redo),
         ]:
-            button = QPushButton()
-            button.setFixedSize(32, 32)
+            button = QPushButton(self.primary_capsule)
+            button.setFixedSize(30, 30)
             button.setIcon(line_icon(icon, ICON_COLOR))
-            button.setIconSize(QSize(19, 19))
+            button.setIconSize(QSize(17, 17))
             button.setToolTip(title + ' · ' + ('Ctrl+Z' if icon == 'undo' else 'Ctrl+Y'))
             button.setAccessibleName(title)
             button.clicked.connect(handler)
@@ -223,63 +216,69 @@ class SelectionOverlay(QWidget):
             self.photo_controls.append(button)
             setattr(self, attr, button)
 
-        self.pin_button = QPushButton()
-        self.pin_button.setFixedSize(32, 32)
+        self.pin_button = QPushButton(self.primary_capsule)
+        self.pin_button.setFixedSize(30, 30)
         self.pin_button.setIcon(line_icon('pin', ICON_COLOR))
-        self.pin_button.setIconSize(QSize(19, 19))
+        self.pin_button.setIconSize(QSize(17, 17))
         self.pin_button.setToolTip('贴图 (F / Ctrl+P) · 原位 1:1 置顶悬浮')
         self.pin_button.setAccessibleName('贴到屏幕')
         self.pin_button.clicked.connect(self.pin)
         self.action_layout.addWidget(self.pin_button)
         self.photo_controls.append(self.pin_button)
 
-        self.beautify_button = QPushButton()
-        self.beautify_button.setFixedSize(32, 32)
+        self.beautify_button = QPushButton(self.primary_capsule)
+        self.beautify_button.setFixedSize(30, 30)
         self.beautify_button.setIcon(line_icon('sparkle', ICON_COLOR))
-        self.beautify_button.setIconSize(QSize(19, 19))
+        self.beautify_button.setIconSize(QSize(17, 17))
         self.beautify_button.setToolTip('美化套壳 · 渐变背景与圆角阴影')
         self.beautify_button.setAccessibleName('美化套壳')
         self.beautify_button.clicked.connect(self.beautify)
         self.action_layout.addWidget(self.beautify_button)
         self.photo_controls.append(self.beautify_button)
 
-        self.save_button = QPushButton('保存')
+        self.save_button = QPushButton(self.primary_capsule)
+        self.save_button.setFixedSize(30, 30)
         self.save_button.setIcon(line_icon('save', ICON_COLOR))
-        self.save_button.setIconSize(QSize(16, 16))
+        self.save_button.setIconSize(QSize(17, 17))
         self.save_button.setToolTip('保存 PNG 并复制 (Ctrl+S) · Ctrl+Shift+S 另存为')
+        self.save_button.setAccessibleName('保存图片')
         self.save_label = '保存'
-        self.save_button.setFixedHeight(32)
         self.save_button.clicked.connect(self.save)
         self.action_layout.addWidget(self.save_button)
         self.photo_controls.append(self.save_button)
 
-        self.action_layout.addWidget(self.modes)
+        self.confirm_divider = QFrame(self.primary_capsule)
+        self.confirm_divider.setObjectName('selectionDivider')
+        self.confirm_divider.setFixedSize(1, 16)
+        self.action_layout.addWidget(self.confirm_divider)
+        self.photo_controls.append(self.confirm_divider)
 
-        cancel = QPushButton()
-        cancel.setFixedSize(32, 32)
-        cancel.setIcon(line_icon('close', '#ff827c'))
-        cancel.setIconSize(QSize(20, 20))
+        cancel = QPushButton(self.primary_capsule)
+        cancel.setObjectName('cancelSelection')
+        cancel.setFixedSize(30, 30)
+        cancel.setIcon(line_icon('close', MUTED_ICON_COLOR))
+        cancel.setIconSize(QSize(16, 16))
         self.cancel_button = cancel
         cancel.setToolTip('取消 · Esc')
         cancel.setAccessibleName('取消截图')
         cancel.clicked.connect(self.cancelled.emit)
         self.action_layout.addWidget(cancel)
 
-        self.skip_countdown_button = QPushButton('立即开始')
+        self.skip_countdown_button = QPushButton('立即开始', self.primary_capsule)
         self.skip_countdown_button.setObjectName('skipCountdown')
-        self.skip_countdown_button.setFixedHeight(32)
+        self.skip_countdown_button.setFixedHeight(30)
         self.skip_countdown_button.setIcon(line_icon('fast_forward', '#ffffff'))
-        self.skip_countdown_button.setIconSize(QSize(15, 15))
+        self.skip_countdown_button.setIconSize(QSize(14, 14))
         self.skip_countdown_button.setToolTip('跳过倒计时立即开始录屏')
         self.skip_countdown_button.clicked.connect(self.skip_countdown_requested.emit)
         self.skip_countdown_button.hide()
         self.action_layout.addWidget(self.skip_countdown_button)
 
-        self.confirm_button = QPushButton('完成 · 复制')
+        self.confirm_button = QPushButton('完成', self.primary_capsule)
         self.confirm_button.setObjectName('confirmSelection')
-        self.confirm_button.setFixedHeight(32)
+        self.confirm_button.setFixedHeight(30)
         self.confirm_button.setIcon(line_icon('check', '#ffffff'))
-        self.confirm_button.setIconSize(QSize(17, 17))
+        self.confirm_button.setIconSize(QSize(15, 15))
         self.confirm_button.setToolTip('复制截图 (Enter / 选区内双击)')
         self.confirm_button.clicked.connect(lambda: self.confirm())
         self.action_layout.addWidget(self.confirm_button)
@@ -289,16 +288,82 @@ class SelectionOverlay(QWidget):
             if w is not None:
                 self.action_layout.setAlignment(w, Qt.AlignmentFlag.AlignVCenter)
 
-        # Row 2: Dedicated secondary style bar (prevents Row 1 width jumps!)
-        self.style_bar = QFrame(self.actions)
-        self.style_bar.setObjectName('styleSubBar')
+        # Independent Mode Capsule (horizontal bottom-center before selection; vertical along right edge after selection)
+        self.modes = CaptureGlassPanel(self, self, radius=12, object_name='captureModes')
+        self.modes.setCursor(Qt.CursorShape.ArrowCursor)
+        self.modes.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Maximum)
+        self.modes_layout = QBoxLayout(QBoxLayout.Direction.LeftToRight, self.modes)
+        self.modes_layout.setContentsMargins(4, 4, 4, 4)
+        self.modes_layout.setSpacing(6)
+
+        self.mode_track = QFrame(self.modes)
+        self.mode_track.setObjectName('modeTrack')
+        self.mode_track_layout = QBoxLayout(QBoxLayout.Direction.LeftToRight, self.mode_track)
+        self.mode_track_layout.setContentsMargins(2, 2, 2, 2)
+        self.mode_track_layout.setSpacing(2)
+        self.mode_group = QButtonGroup(self)
+        self.mode_buttons = {}
+        for key, label, full_name in [
+            ('photo', '截图', '普通截图'),
+            ('long', '长图', '滚动长截图'),
+            ('video', '录屏', '区域录屏'),
+        ]:
+            button = QPushButton(label, self.mode_track)
+            button.setObjectName('modePill')
+            button.setCheckable(True)
+            button.setFixedHeight(30)
+            button.setAccessibleName(full_name)
+            button.setToolTip(full_name)
+            self.mode_group.addButton(button)
+            self.mode_track_layout.addWidget(button)
+            button.clicked.connect(lambda checked=False, value=key: self.set_mode(value, True))
+            self.mode_buttons[key] = button
+        self.mode_buttons['photo'].setChecked(True)
+        self.modes_layout.addWidget(self.mode_track)
+
+        self.video_audio_combo = QComboBox(self.modes)
+        self.video_audio_combo.setObjectName('captureAudio')
+        self.video_audio_combo.addItem('无声', 'silent')
+        self.video_audio_combo.addItem('有声（电脑声音）', 'system')
+        self.video_audio_combo.setAccessibleName('录屏声音')
+        self.video_audio_combo.setToolTip('有声：录入默认播放设备的电脑声音，不录麦克风；无声：只录画面')
+        self.video_audio_combo.setFixedHeight(30)
+        self.video_audio_combo.setMinimumWidth(114)
+        self.video_audio_combo.currentIndexChanged.connect(
+            lambda: self.set_video_audio_mode(self.video_audio_combo.currentData(), True)
+        )
+        self.modes_layout.addWidget(self.video_audio_combo)
+        self.video_audio_combo.hide()
+
+        self.modes_divider = QFrame(self.modes)
+        self.modes_divider.setObjectName('selectionDivider')
+        self.modes_divider.setFixedSize(1, 16)
+        self.modes_layout.addWidget(self.modes_divider)
+        self.hint_label = QLabel(self.modes)
+        self.hint_label.setObjectName('selectionHint')
+        self.modes_layout.addWidget(self.hint_label)
+
+        # Compact inline error pill inside bottom dock when an error occurs while mode capsule is docked on the side
+        self.error_banner = CaptureGlassPanel(self, self.actions, radius=9, object_name='styleSubBar')
+        self.error_banner.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        err_layout = QHBoxLayout(self.error_banner)
+        err_layout.setContentsMargins(10, 4, 10, 4)
+        self.error_banner_label = QLabel('', self.error_banner)
+        self.error_banner_label.setStyleSheet('color:#dc2626;font-size:12px;font-weight:500;')
+        err_layout.addWidget(self.error_banner_label)
+        self.error_banner.hide()
+        self.toolbar_layout.addWidget(self.error_banner, 0, Qt.AlignmentFlag.AlignRight)
+
+        # Row 2: Independent floating secondary style sub-capsule (keeps Row 1 width rock-solid)
+        self.style_bar = CaptureGlassPanel(self, self.actions, radius=10, object_name='styleSubBar')
+        self.style_bar.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         style_row = QHBoxLayout(self.style_bar)
         style_row.setContentsMargins(10, 5, 10, 5)
         style_row.setSpacing(6)
 
         self.size_preset_group = QButtonGroup(self)
         self.size_preset_buttons = []
-        for idx, (radius, label) in enumerate([(2.6, '细'), (4.5, '中'), (6.5, '粗')]):
+        for idx, (radius, label) in enumerate([(2.4, '细'), (4.2, '中'), (6.0, '粗')]):
             dot = SizeDotButton(radius, f'快速粗细：{label}（也可用滚轮或 [ ] 微调）', self.style_bar)
             dot.clicked.connect(lambda _=False, i=idx: self._apply_size_preset(i))
             self.size_preset_group.addButton(dot, idx)
@@ -317,13 +382,13 @@ class SelectionOverlay(QWidget):
             row = QHBoxLayout(group)
             row.setContentsMargins(2, 0, 0, 0)
             row.setSpacing(4)
-            group.setFixedHeight(28)
+            group.setFixedHeight(26)
             caption = QLabel(title)
             row.addWidget(caption)
-            spin = QSpinBox()
+            spin = CleanSpinBox()
             spin.setRange(minimum, maximum)
             spin.setValue(value)
-            spin.setFixedSize(58, 26)
+            spin.setFixedSize(54, 24)
             spin.setAccessibleName(title)
             row.addWidget(spin)
             style_row.addWidget(group)
@@ -340,7 +405,7 @@ class SelectionOverlay(QWidget):
 
         self.style_color_divider = QFrame(self.style_bar)
         self.style_color_divider.setObjectName('selectionDivider')
-        self.style_color_divider.setFixedSize(1, 18)
+        self.style_color_divider.setFixedSize(1, 16)
         style_row.addWidget(self.style_color_divider)
 
         self.color_group = QButtonGroup(self)
@@ -348,7 +413,7 @@ class SelectionOverlay(QWidget):
         for color, title in COLOR_CHOICES:
             button = QPushButton(self.style_bar)
             button.setObjectName('colorChoice')
-            button.setFixedSize(20, 20)
+            button.setFixedSize(18, 18)
             button.setCheckable(True)
             button.setStyleSheet(f'QPushButton#colorChoice {{ background:{color}; }}')
             button.setToolTip(title)
@@ -358,13 +423,13 @@ class SelectionOverlay(QWidget):
             self.color_buttons.append(button)
             style_row.addWidget(button)
         self.color_buttons[0].setChecked(True)
-        style_row.addStretch(1)
-        self.style_hint = QLabel('滚轮 / [ ] 调大小 · 右键返回', self.style_bar)
+        style_row.addSpacing(4)
+        self.style_hint = QLabel('滚轮调粗细 · 右键返回', self.style_bar)
         self.style_hint.setObjectName('styleHint')
         style_row.addWidget(self.style_hint)
 
         self.style_bar.hide()
-        self.toolbar_layout.addWidget(self.style_bar)
+        self.toolbar_layout.addWidget(self.style_bar, 0, Qt.AlignmentFlag.AlignLeft)
 
         for key, handler in [
             ('Return', lambda: self.confirm(True)),
@@ -424,6 +489,13 @@ class SelectionOverlay(QWidget):
             return '复制到剪贴板并暂存至本机剪贴历史（可在设置中关闭） · Enter 或选区内双击'
         return '仅复制到剪贴板，不写入磁盘文件 · Enter 或选区内双击'
 
+    def _refresh_tool_icons(self):
+        for key, button in self.tool_buttons.items():
+            icon_name = self._tool_icon_names.get(key)
+            if icon_name:
+                button.setIcon(line_icon(icon_name, ACTIVE_ICON_COLOR if button.isChecked() else ICON_COLOR))
+                button.setIconSize(QSize(17, 17))
+
     def refresh_toolbar(self):
         if not hasattr(self, 'hint_label'):
             return
@@ -436,14 +508,16 @@ class SelectionOverlay(QWidget):
             hint = '区域已锁定 · Esc 取消'
         if self.error_text:
             hint = self.error_text
+        self.hint_label.setStyleSheet('color:#dc2626;font-weight:500;' if self.error_text else '')
         self.hint_label.setToolTip('拖动选取区域；拖动四边调整大小，内部移动，双击复制。' + hint)
-        width = max(70, min(320, self.width() - (500 if self.mode == 'video' else 350)))
+        width = max(70, min(310, self.width() - (480 if self.mode == 'video' else 330)))
         self.hint_label.setText(self.hint_label.fontMetrics().elidedText(hint, Qt.TextElideMode.ElideRight, width))
         self.hint_label.setMaximumWidth(width)
         icon_map = {'photo': 'capture', 'long': 'scroll', 'video': 'video'}
         for mode, button in self.mode_buttons.items():
-            button.setIcon(line_icon(icon_map[mode], '#ffffff' if button.isChecked() else MUTED_ICON_COLOR))
-            button.setIconSize(QSize(15, 15))
+            button.setIcon(line_icon(icon_map[mode], ACTIVE_ICON_COLOR if button.isChecked() else MUTED_ICON_COLOR))
+            button.setIconSize(QSize(14, 14))
+        self._refresh_tool_icons()
         if hasattr(self, 'confirm_button'):
             if self.mode == 'photo':
                 self.confirm_button.setToolTip(self._photo_copy_tooltip())
@@ -465,7 +539,7 @@ class SelectionOverlay(QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self.refresh_toolbar()
-        if hasattr(self, 'actions') and self.actions.isVisible():
+        if hasattr(self, 'actions') and (self.actions.isVisible() or self.modes.isVisible()):
             self.position_actions()
 
     def set_mode(self, mode, announce=False):
@@ -482,7 +556,7 @@ class SelectionOverlay(QWidget):
             self.canvas.setVisible(mode == 'photo')
         self.refresh_options()
         self.confirm_button.setText(
-            '开始录制  ↵' if mode == 'video' else '开始长截图  ↵' if mode == 'long' else '完成 · 复制'
+            '开始录制' if mode == 'video' else '开始长截图' if mode == 'long' else '完成'
         )
         self.confirm_button.setToolTip(
             '开始' + audio_label(self.video_audio_mode) + '录屏'
@@ -495,7 +569,7 @@ class SelectionOverlay(QWidget):
             line_icon('video' if mode == 'video' else 'scroll' if mode == 'long' else 'check', '#ffffff')
         )
         self.refresh_toolbar()
-        if self.actions.isVisible():
+        if self.actions.isVisible() or self.modes.isVisible():
             self.position_actions()
         self.update()
         if announce:
@@ -573,22 +647,64 @@ class SelectionOverlay(QWidget):
             return Qt.CursorShape.SizeAllCursor
         return Qt.CursorShape.CrossCursor
 
+    def _set_modes_orientation(self, vertical: bool):
+        vertical = bool(vertical)
+        direction = QBoxLayout.Direction.TopToBottom if vertical else QBoxLayout.Direction.LeftToRight
+        self.modes_layout.setDirection(direction)
+        self.mode_track_layout.setDirection(direction)
+        self._modes_vertical = vertical
+        btn_h = 28 if vertical else 30
+        for button in self.mode_buttons.values():
+            button.setFixedHeight(btn_h)
+        self.modes_divider.setFixedSize(36, 1) if vertical else self.modes_divider.setFixedSize(1, 16)
+        self.video_audio_combo.setMinimumWidth(96 if vertical else 114)
+        self.mode_track_layout.invalidate()
+        self.mode_track.updateGeometry()
+        self.modes_layout.invalidate()
+        self.modes.updateGeometry()
+
+    def _measure_modes(self):
+        self.mode_track_layout.invalidate()
+        self.mode_track.updateGeometry()
+        self.modes_layout.invalidate()
+        self.modes.updateGeometry()
+        self.mode_track_layout.activate()
+        self.modes_layout.activate()
+        return self.modes_layout.sizeHint()
+
     def position_actions(self):
         if not hasattr(self, 'confirm_button'):
             return
+        prev_actions = self.actions.geometry() if self.actions.isVisible() else QRect()
+        prev_modes = self.modes.geometry() if self.modes.isVisible() else QRect()
         r = self.selection_rect()
         selected = self.start is not None
-        self.confirm_button.setVisible(selected)
-        show_hint = (not selected) or bool(self.error_text) or (self.mode == 'long' and not self.selection_locked)
-        self.hint_label.setVisible(show_hint)
-        self.modes_divider.setVisible(show_hint)
         available = max(1, self.width() - 24)
 
-        # Restore inline mode layout before checking width fit.
-        if self._modes_stacked:
-            self.toolbar_layout.removeWidget(self.modes)
-            self.action_layout.insertWidget(self.action_layout.indexOf(self.cancel_button), self.modes)
+        if not selected:
+            self.actions.hide()
+            self.error_banner.hide()
             self._modes_stacked = False
+            self._modes_side = 'bottom'
+            self._set_modes_orientation(vertical=False)
+            self.hint_label.setVisible(True)
+            self.modes_divider.setVisible(True)
+            mh = self._measure_modes()
+            mw = min(available, mh.width())
+            self.modes.resize(mw, mh.height())
+            self.modes_layout.activate()
+            self.modes.move((self.width() - mw) // 2, max(8, self.height() - mh.height() - 22))
+            self.modes.show()
+            self.modes.raise_()
+            dirty_shadow = self.modes.geometry().adjusted(-16, -16, 16, 22)
+            for prev in (prev_actions, prev_modes):
+                if not prev.isEmpty():
+                    dirty_shadow = dirty_shadow.united(prev.adjusted(-16, -16, 16, 22))
+            self.update(dirty_shadow.intersected(self.rect()))
+            return
+
+        self.primary_capsule.setVisible(True)
+        self.confirm_button.setVisible(True)
 
         icons = [
             *self.tool_buttons.values(),
@@ -596,60 +712,114 @@ class SelectionOverlay(QWidget):
             self.redo_button,
             self.pin_button,
             self.beautify_button,
+            self.save_button,
             self.cancel_button,
         ]
         for button in icons:
-            button.setFixedSize(32, 32)
+            button.setFixedSize(30, 30)
         for button in self.color_buttons:
-            button.setFixedSize(20, 20)
+            button.setFixedSize(18, 18)
         for caption, title, spin in self.style_groups:
             caption.setText(title)
-            spin.setFixedWidth(58)
-        self.style_hint.setVisible(available >= 720)
-        self.action_layout.setSpacing(4)
-        self.save_button.setText(self.save_label)
+            spin.setFixedWidth(54)
+        self.style_hint.setVisible(available >= 760)
+        self.action_layout.setSpacing(3)
         if self.mode == 'photo':
-            self.confirm_button.setText('完成 · 复制')
+            self.confirm_button.setText('完成')
         self.action_layout.invalidate()
-        border = self.actions.frameWidth() * 2
-        margins = self.toolbar_layout.contentsMargins()
-        padding = margins.left() + margins.right() + border
-        self.modes.adjustSize()
+        self.primary_capsule.adjustSize()
+        self.style_bar.adjustSize()
 
-        if self.action_layout.sizeHint().width() + padding > available:
-            self.action_layout.removeWidget(self.modes)
-            self.toolbar_layout.addWidget(self.modes, 0, Qt.AlignmentFlag.AlignRight)
-            self._modes_stacked = True
-            self.action_layout.invalidate()
-
-        if self.action_layout.sizeHint().width() + padding > available:
+        if self.primary_capsule.sizeHint().width() > available:
             for button in icons:
-                button.setFixedSize(24, 32)
+                button.setFixedSize(26, 30)
             for button in self.color_buttons:
                 button.setFixedSize(16, 16)
             for caption, title, spin in self.style_groups:
                 caption.setText(title[0])
-                spin.setFixedWidth(36)
+                spin.setFixedWidth(40)
             self.action_layout.setSpacing(2)
-            self.save_button.setText('保存')
-            if self.mode == 'photo':
-                self.confirm_button.setText('复制')
             self.action_layout.invalidate()
+            self.primary_capsule.adjustSize()
+
+        # First evaluate docking the mode capsule vertically along the right (or left) side of the selection box.
+        self._set_modes_orientation(vertical=True)
+        self.hint_label.setVisible(False)
+        self.modes_divider.setVisible(False)
+        v_hint = self._measure_modes()
+        v_w, v_h = v_hint.width(), v_hint.height()
+        can_right = int(r.right()) + 10 + v_w <= self.width() - 8
+        can_left = int(r.left()) - 10 - v_w >= 8
+        side = 'right' if can_right else ('left' if can_left else 'bottom')
+
+        if side in ('right', 'left') and self.error_text:
+            self.error_banner_label.setText(self.error_text)
+            self.error_banner.show()
+        else:
+            self.error_banner.hide()
 
         self.toolbar_layout.invalidate()
-        hint = self.toolbar_layout.sizeHint()
-        self.actions.resize(min(available, hint.width() + border), hint.height() + border)
+        ah = self.toolbar_layout.sizeHint()
+        aw = min(available, ah.width())
+        ah_px = ah.height()
+        self.actions.resize(aw, ah_px)
         self.toolbar_layout.activate()
 
-        x = int(r.right()) - self.actions.width() if selected else (self.width() - self.actions.width()) // 2
-        x = max(8, min(self.width() - self.actions.width() - 8, x))
-        y = int(r.bottom()) + 12 if selected else self.height() - self.actions.height() - 20
-        if y + self.actions.height() > self.height() - 8:
-            y = int(r.top()) - self.actions.height() - 12
-        y = max(8, min(self.height() - self.actions.height() - 8, y))
-        self.actions.move(x, y)
+        # Shift bottom editing capsule right so its right edge (and 完成) aligns flush with the selection box right edge.
+        ax = max(8, min(self.width() - aw - 8, int(r.right()) - aw))
+        ay = int(r.bottom()) + 10
+        if ay + ah_px > self.height() - 8:
+            ay = int(r.top()) - ah_px - 10
+        ay = max(8, min(self.height() - ah_px - 8, ay))
+        self.actions.move(ax, ay)
         self.actions.show()
         self.actions.raise_()
+
+        if side in ('right', 'left'):
+            self._modes_side = side
+            self._modes_stacked = False
+            self.modes.resize(v_w, v_h)
+            self.modes_layout.activate()
+            mx = (int(r.right()) + 10) if side == 'right' else (int(r.left()) - 10 - v_w)
+            my = max(8, min(self.height() - v_h - 8, int(r.bottom()) - v_h))
+            if QRect(mx, my, v_w, v_h).intersects(self.actions.geometry()):
+                above = self.actions.y() - v_h - 8
+                below = self.actions.geometry().bottom() + 8
+                if above >= 8:
+                    my = above
+                elif below + v_h <= self.height() - 8:
+                    my = below
+            self.modes.move(mx, my)
+            self.modes.show()
+            self.modes.raise_()
+        else:
+            self._modes_side = 'bottom'
+            self._modes_stacked = True
+            self._set_modes_orientation(vertical=False)
+            show_hint = bool(self.error_text) or (self.mode == 'long' and not self.selection_locked)
+            self.hint_label.setVisible(show_hint)
+            self.modes_divider.setVisible(show_hint)
+            hh = self._measure_modes()
+            mw = min(available, hh.width())
+            mh = hh.height()
+            self.modes.resize(mw, mh)
+            self.modes_layout.activate()
+            mx = max(8, min(self.width() - mw - 8, self.actions.geometry().right() - mw + 1))
+            if self.actions.geometry().bottom() + 7 + mh <= self.height() - 8:
+                my = self.actions.geometry().bottom() + 7
+            elif self.actions.y() - mh - 7 >= 8:
+                my = self.actions.y() - mh - 7
+            else:
+                my = max(8, self.height() - mh - 8)
+            self.modes.move(mx, my)
+            self.modes.show()
+            self.modes.raise_()
+
+        dirty_shadow = self.actions.geometry().united(self.modes.geometry()).adjusted(-16, -16, 16, 22)
+        for prev in (prev_actions, prev_modes):
+            if not prev.isEmpty():
+                dirty_shadow = dirty_shadow.united(prev.adjusted(-16, -16, 16, 22))
+        self.update(dirty_shadow.intersected(self.rect()))
 
     def show_error(self, text):
         self.error_text = text
@@ -661,6 +831,7 @@ class SelectionOverlay(QWidget):
         btn_key = 'view' if tool == 'select' else tool
         if btn_key in self.tool_buttons:
             self.tool_buttons[btn_key].setChecked(True)
+        self._refresh_tool_icons()
         if self.canvas:
             self.canvas.set_tool(tool)
         self.refresh_options()
@@ -742,7 +913,7 @@ class SelectionOverlay(QWidget):
             self.canvas.brush_size = self.brush_spin.value()
             self.canvas.mosaic_block = self.block_spin.value()
             self.canvas.update()
-        if self.actions.isVisible():
+        if self.actions.isVisible() or self.modes.isVisible():
             self.position_actions()
 
     def undo(self):
@@ -941,8 +1112,8 @@ class SelectionOverlay(QWidget):
                 if not vis.isEmpty():
                     vis_src = QRectF(vis.x() * sx, vis.y() * sy, vis.width() * sx, vis.height() * sy)
                     p.drawPixmap(vis, self._bright_pixmap, vis_src)
-                p.setPen(QPen(QColor('#7dd3fc'), 2.0))
-                p.setBrush(QColor(125, 211, 252, 16))
+                p.setPen(QPen(QColor('#6366f1'), 2.0))
+                p.setBrush(QColor(99, 102, 241, 18))
                 p.drawRect(hr)
                 p.setFont(self._win_badge_font)
                 pixels = selection_pixels(self.image, hr, self.size())
@@ -951,10 +1122,10 @@ class SelectionOverlay(QWidget):
                 bx = max(8, min(self.width() - tw - 8, hr.left() + 8))
                 by = max(8, hr.top() - 32 if hr.top() >= 40 else hr.top() + 8)
                 badge = QRectF(bx, by, tw, 24)
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(14, 29, 46, 232))
+                p.setPen(QPen(QColor(99, 102, 241, 56), 1))
+                p.setBrush(QColor(251, 251, 255, 244))
                 p.drawRoundedRect(badge, 7, 7)
-                p.setPen(QColor('#e5f5ff'))
+                p.setPen(QColor('#1e1b4b'))
                 p.drawText(badge, Qt.AlignmentFlag.AlignCenter, tag)
 
         if self.start is not None:
@@ -966,15 +1137,15 @@ class SelectionOverlay(QWidget):
             p.setPen(QPen(QColor(SELECTION_COLOR), 1.5))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRect(r)
-            corner = min(15, r.width() / 3, r.height() / 3)
-            p.setPen(QPen(QColor(CORNER_COLOR), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            corner = min(14, r.width() / 3, r.height() / 3)
+            p.setPen(QPen(QColor(CORNER_COLOR), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             for point, dx, dy in [
                 (r.topLeft(), 1, 1), (r.topRight(), -1, 1), (r.bottomLeft(), 1, -1), (r.bottomRight(), -1, -1)
             ]:
                 p.drawLine(point, point + QPointF(dx * corner, 0))
                 p.drawLine(point, point + QPointF(0, dy * corner))
-            p.setPen(QPen(QColor(HANDLE_COLOR), 1.2))
-            p.setBrush(QColor('#e5f5ff'))
+            p.setPen(QPen(QColor(HANDLE_COLOR), 1.4))
+            p.setBrush(QColor('#ffffff'))
             for point in self.handles().values():
                 p.drawEllipse(point, 3.5, 3.5)
             p.setFont(self._badge_font)
@@ -982,23 +1153,27 @@ class SelectionOverlay(QWidget):
             pixel_width = pixels.width() if pixels else 0
             pixel_height = pixels.height() if pixels else 0
             text = f'{pixel_width} × {pixel_height} px'
-            badge_width = p.fontMetrics().horizontalAdvance(text) + 26
+            badge_width = p.fontMetrics().horizontalAdvance(text) + 22
             x = max(8, min(self.width() - badge_width - 8, r.left()))
-            y = max(8, r.top() - 38)
-            badge = QRectF(x, y, badge_width, 28)
-            if self.actions.isVisible() and badge.intersects(QRectF(self.actions.geometry())):
-                badge.moveTop(max(8, r.top() + 12))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(17, 36, 53, 235))
-            p.drawRoundedRect(badge, 8, 8)
-            p.setPen(QColor('#e5f5ff'))
+            y = max(8, r.top() - 34)
+            badge = QRectF(x, y, badge_width, 25)
+            if (
+                (self.actions.isVisible() and badge.intersects(QRectF(self.actions.geometry())))
+                or (self.modes.isVisible() and badge.intersects(QRectF(self.modes.geometry())))
+            ):
+                badge.moveTop(max(8, r.top() + 10))
+            p.setPen(QPen(QColor(99, 102, 241, 56), 1))
+            p.setBrush(QColor(251, 251, 255, 244))
+            p.drawRoundedRect(badge, 7, 7)
+            p.setPen(QColor('#1e1b4b'))
             p.drawText(badge, Qt.AlignmentFlag.AlignCenter, text)
 
-        paint_panel_shadows(p, (self.actions,))
+        paint_panel_shadows(p, (self.primary_capsule, self.modes, self.style_bar, self.error_banner), self)
         if (
             self.start is None
             and self.hover_pos is not None
             and not (self.actions.isVisible() and self.actions.geometry().contains(self.hover_pos.toPoint()))
+            and not (self.modes.isVisible() and self.modes.geometry().contains(self.hover_pos.toPoint()))
         ):
             self._paint_eyedropper(p, self.hover_pos)
         p.end()
@@ -1035,8 +1210,8 @@ class SelectionOverlay(QWidget):
         y = max(8, y)
 
         box = QRectF(x, y, box_w, box_h)
-        p.setPen(QPen(QColor(155, 205, 242, 70), 1))
-        p.setBrush(QColor(14, 22, 36, 232))
+        p.setPen(QPen(QColor(99, 102, 241, 62), 1))
+        p.setBrush(QColor(251, 251, 255, 246))
         p.drawRoundedRect(box, 10, 10)
 
         cell = 14
@@ -1046,15 +1221,15 @@ class SelectionOverlay(QWidget):
             for dx in range(-3, 4):
                 sx_i = max(0, min(self.image.width() - 1, px + dx))
                 sy_i = max(0, min(self.image.height() - 1, py + dy))
-                p.setPen(QPen(QColor(255, 255, 255, 20), 0.5))
+                p.setPen(QPen(QColor(30, 27, 75, 24), 0.5))
                 p.setBrush(self.image.pixelColor(sx_i, sy_i))
                 p.drawRect(QRectF(grid_x + (dx + 3) * cell, grid_y + (dy + 3) * cell, cell, cell))
 
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(QColor('#7dd3fc'), 1.8))
+        p.setPen(QPen(QColor('#6366f1'), 1.8))
         p.drawRect(QRectF(grid_x + 3 * cell, grid_y + 3 * cell, cell, cell))
 
-        p.setPen(Qt.PenStyle.NoPen)
+        p.setPen(QPen(QColor(30, 27, 75, 45), 1))
         p.setBrush(color)
         p.drawEllipse(QPointF(x + 15, grid_y + cell * 7 + 14), 5.5, 5.5)
 
@@ -1062,13 +1237,13 @@ class SelectionOverlay(QWidget):
         font.setPixelSize(10 if self.color_format == 'rgb' else 11)
         font.setBold(True)
         p.setFont(font)
-        p.setPen(QColor('#f0f6fc'))
+        p.setPen(QColor('#1e1b4b'))
         p.drawText(QRectF(x + 25, grid_y + cell * 7 + 5, box_w - 30, 18), Qt.AlignmentFlag.AlignVCenter, color_text)
 
         font.setBold(False)
         font.setPixelSize(9)
         p.setFont(font)
-        p.setPen(QColor('#9bb2c9'))
+        p.setPen(QColor('#6b7280'))
         p.drawText(QRectF(x + 6, grid_y + cell * 7 + 24, box_w - 12, 15), Qt.AlignmentFlag.AlignCenter, 'C 复制 · Shift 切格式')
 
     def mousePressEvent(self, event):
@@ -1108,6 +1283,7 @@ class SelectionOverlay(QWidget):
             if self.canvas:
                 self.canvas.hide()
             self.actions.hide()
+            self.modes.hide()
             self._last_dynamic_dirty = self._dynamic_dirty_rect()
             self.update()
         else:
@@ -1148,10 +1324,15 @@ class SelectionOverlay(QWidget):
             # suppress its painting instead so Qt's implicit mouse grab stays uninterrupted.
             if self.canvas:
                 self.canvas.set_drag_hidden(True)
+            shadow_rect = QRect()
             if self.actions.isVisible():
-                shadow_rect = self.actions.geometry().adjusted(-12, -12, 12, 16)
+                shadow_rect = shadow_rect.united(self.actions.geometry().adjusted(-16, -16, 16, 22))
                 self.actions.hide()
-                self.update(shadow_rect)
+            if self.modes.isVisible():
+                shadow_rect = shadow_rect.united(self.modes.geometry().adjusted(-16, -16, 16, 22))
+                self.modes.hide()
+            if not shadow_rect.isEmpty():
+                self.update(shadow_rect.intersected(self.rect()))
         if self.drag == 'new':
             self.end = point
         else:

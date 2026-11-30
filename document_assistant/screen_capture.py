@@ -183,11 +183,15 @@ def save_image_to_path(image, target_path, *, overwrite=False, selected_filter='
 
 
 def copy_image(image):
+    if image.isNull():
+        raise ValueError('截图内容为空')
     clipboard = QApplication.clipboard()
+    canonical = QImage.Format.Format_ARGB32
+    expected = image.convertToFormat(canonical)
     for attempt in range(4):
         clipboard.setImage(image)
         actual = clipboard.image()
-        if not actual.isNull() and actual.size() == image.size():
+        if actual.size() == expected.size() and actual.convertToFormat(canonical) == expected:
             return
         if attempt < 3:
             time.sleep(0.03)
@@ -229,7 +233,7 @@ def copy_file_to_clipboard(path):
         mime.setUrls([url])
         clipboard.setMimeData(mime)
         current = clipboard.mimeData()
-        if current is not None and any(u.toLocalFile() for u in current.urls()):
+        if current is not None and current.urls() == [url]:
             return
         if attempt < 3:
             time.sleep(0.03)
@@ -1131,9 +1135,9 @@ class CaptureController:
                 overlay.mode_changed.connect(self.change_capture_mode)
                 overlay.video_audio_changed.connect(self.change_video_audio_mode)
                 overlay.skip_countdown_requested.connect(self.skip_video_countdown)
-                overlay.save_button.setText(save_label)
                 overlay.save_label = save_label
-                overlay.save_button.setToolTip('保存 PNG 到：' + str(directory) + ' 并复制 (Ctrl+S) · Ctrl+Shift+S 另存为')
+                save_dest = '桌面' if directory == desktop else str(directory)
+                overlay.save_button.setToolTip('保存 PNG 到' + save_dest + '并复制 (Ctrl+S) · Ctrl+Shift+S 另存为')
                 overlay.selected.connect(lambda img, target=overlay: self.complete_inline(img, target))
                 overlay.save_selected.connect(lambda img, target=overlay: self.save_inline(img, target))
                 overlay.save_as_selected.connect(lambda img, target=overlay: self.save_as_inline(img, target))
@@ -1172,9 +1176,10 @@ class CaptureController:
     def clear_copy_history(self) -> int:
         if getattr(self, 'history', None) is None:
             return 0
-        count = self.history.clear()
-        self._notify_window_refresh()
-        return count
+        try:
+            return self.history.clear()
+        finally:
+            self._notify_window_refresh()
 
     def complete_inline(self, image, overlay):
         try:

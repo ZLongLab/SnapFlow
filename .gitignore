@@ -39,7 +39,8 @@ app-instance.lock
 !packaging/licenses/*.txt
 
 # Local development records
-tests/
+tests/*
+!tests/*.py
 scripts/
 design/
 verification*/

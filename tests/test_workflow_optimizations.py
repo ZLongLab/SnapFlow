@@ -71,16 +71,23 @@ class WorkflowOptimizationTests(Fixture):
         cancelled = []
         overlay.cancelled.connect(lambda: cancelled.append(True))
 
-        overlay.begin_drag(QPointF(100, 100))
-        overlay.end_drag(QPointF(500, 380))
+        overlay.begin_drag(QPointF(220, 100))
+        overlay.end_drag(QPointF(820, 380))
         self.app.processEvents()
 
         # Single-key shortcuts switch tools cleanly & style sub-bar opens without shifting Row 1.
         row1_x_before = overlay.confirm_button.x()
+        # Mode capsule docks vertically on the right side of the selection box; bottom capsule shifts right flush with selection right edge.
+        self.assertFalse(overlay._modes_stacked)
+        self.assertEqual(overlay._modes_side, 'right')
+        self.assertGreaterEqual(overlay.modes.x(), round(overlay.selection_rect().right()) + 8)
+        self.assertLessEqual(overlay.modes.geometry().bottom(), round(overlay.selection_rect().bottom()) + 2)
+        self.assertLessEqual(abs(overlay.actions.geometry().right() - round(overlay.selection_rect().right())), 2)
         QTest.keyClick(overlay, Qt.Key.Key_R)
         self.assertEqual(overlay.tool, 'rectangle')
         self.assertTrue(overlay.style_bar.isVisible())
         self.assertEqual(len(overlay.color_buttons), 7)
+        self.assertGreater(overlay.style_bar.y(), overlay.primary_capsule.geometry().bottom())
         # Main row width remains stable between tools.
         QTest.keyClick(overlay, Qt.Key.Key_M)
         self.assertEqual(overlay.tool, 'mask')

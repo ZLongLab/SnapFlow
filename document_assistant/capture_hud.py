@@ -1,10 +1,15 @@
 """Non-intrusive floating HUD pill and rolling anti-loss clipboard capture history."""
 from __future__ import annotations
 
+import os
+import re
+import tempfile
+import uuid
 from datetime import datetime
 from pathlib import Path
+from threading import RLock
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QCursor, QFont, QImage, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QCursor, QFont, QImage, QImageReader, QImageWriter, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QApplication, QWidget
 
 
@@ -97,72 +102,119 @@ class ToastHud(QWidget):
 class CaptureHistory:
     """Rolling cache of copy-only captures stored inside app home, never touching save dir."""
 
+    _legacy_name = re.compile(r'剪贴_[0-9]{8}_[0-9]{6}_[0-9]{3}(?:_[1-9][0-9]{0,2})?\.png')
+    _owned_name = re.compile(r'剪贴_[0-9]{8}_[0-9]{6}_[0-9]{3}_([0-9a-f]{32})\.png')
+    _marker = 'SnapFlowHistoryId'
+    _lock = RLock()
+
     def __init__(self, home: Path, limit: int = 20):
         self.directory = (Path(home).resolve() / 'history')
         self.limit = max(1, int(limit))
+
+    @classmethod
+    def is_legacy(cls, path: Path) -> bool:
+        return cls._legacy_name.fullmatch(path.name) is not None
+
+    def _owned(self, path):
+        match = self._owned_name.fullmatch(path.name)
+        return bool(match and QImageReader(str(path)).text(self._marker) == match[1])
+
+    def _safe_file(self, path):
+        return path.parent == self.directory and path.resolve() == path and path.is_file()
 
     def record(self, image: QImage, now: datetime | None = None) -> Path | None:
         if image is None or image.isNull():
             return None
         try:
+            if self.directory.resolve() != self.directory:
+                return None
             self.directory.mkdir(parents=True, exist_ok=True)
+            record_id = uuid.uuid4().hex
             data = QByteArray()
             buf = QBuffer(data)
             buf.open(QIODevice.OpenModeFlag.WriteOnly)
-            if not image.save(buf, 'PNG'):
+            writer = QImageWriter(buf, b'png')
+            writer.setText(self._marker, record_id)
+            if not writer.write(image):
                 return None
             buf.close()
             payload = bytes(data)
             stamp = (now or datetime.now()).strftime('%Y%m%d_%H%M%S_%f')[:19]
-            target = self.directory / f'剪贴_{stamp}.png'
-            idx = 1
-            while target.exists() and idx < 1000:
-                target = self.directory / f'剪贴_{stamp}_{idx}.png'
-                idx += 1
-            target.write_bytes(payload)
-            self._prune()
+            target = self.directory / f'剪贴_{stamp}_{record_id}.png'
+            with self._lock:
+                temp = tempfile.NamedTemporaryFile(dir=self.directory, suffix='.tmp', delete=False)
+                temporary = Path(temp.name)
+                try:
+                    with temp:
+                        temp.write(payload)
+                    if os.name == 'nt':
+                        temporary.rename(target)  # Windows refuses an existing destination.
+                    else:
+                        os.link(temporary, target)
+                finally:
+                    temporary.unlink(missing_ok=True)
+                self._prune(keep=target)
             return target
         except OSError:
             return None
 
-    def _prune(self):
-        items = self.entries()
+    def _prune(self, keep: Path | None = None):
+        items = [item for item in self.entries() if not self.is_legacy(item[2])]
+        if keep is not None:
+            items.sort(key=lambda item: item[2] == keep, reverse=True)
         for _, _, old_path in items[self.limit:]:
-            try:
-                old_path.unlink(missing_ok=True)
-            except OSError:
-                pass
+            self.delete(old_path)
 
-    def entries(self):
+    def entries(self, *, report_errors=False):
+        if self.directory.is_symlink() or (self.directory.exists() and self.directory.resolve() != self.directory):
+            if report_errors:
+                raise OSError('剪贴历史目录为符号链接，出于安全原因未执行清理')
+            return []
         if not self.directory.is_dir():
             return []
-        items = []
+        ranked = []
         try:
             for child in self.directory.iterdir():
-                if child.is_file() and child.suffix.lower() == '.png':
-                    st = child.stat()
-                    items.append((st.st_mtime, st.st_size, child))
+                try:
+                    if self._safe_file(child) and (self.is_legacy(child) or self._owned(child)):
+                        st = child.stat()
+                        ranked.append((st.st_mtime_ns, child.name, (st.st_mtime, st.st_size, child)))
+                except FileNotFoundError:
+                    continue
         except OSError:
+            if report_errors:
+                raise
             return []
-        items.sort(key=lambda item: item[0], reverse=True)
-        return items
+        ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        return [item[2] for item in ranked]
 
-    def delete(self, path: Path) -> bool:
+    def delete(self, path: Path, *, confirmed_legacy=False) -> bool:
         try:
-            target = Path(path).resolve()
-            if target.parent == self.directory.resolve() and target.is_file():
-                target.unlink()
-                return True
+            target = Path(path)
+            with self._lock:
+                if self._safe_file(target) and (self._owned(target) or (confirmed_legacy and self.is_legacy(target))):
+                    target.unlink()
+                    return True
         except OSError:
             pass
         return False
 
     def clear(self) -> int:
         removed = 0
-        for _, _, path in self.entries():
-            try:
-                path.unlink(missing_ok=True)
-                removed += 1
-            except OSError:
-                pass
+        failed = legacy = 0
+        with self._lock:
+            for _, _, path in self.entries(report_errors=True):
+                if self.is_legacy(path):
+                    legacy += 1
+                elif self.delete(path):
+                    removed += 1
+                else:
+                    failed += 1
+        if failed or legacy:
+            details = [f'已移除 {removed} 条历史记录']
+            if failed:
+                details.append(f'{failed} 条删除失败，请检查文件权限或占用情况')
+            if legacy:
+                details.append(f'{legacy} 条旧版记录可在历史页逐条确认移除')
+            raise OSError('。'.join(details))
         return removed
