@@ -7,7 +7,7 @@
 [Setup]
 AppId={{34F0E85B-EC8D-4D95-B87B-70D7B3F994B2}
 AppName=SnapFlow
-AppVersion=0.23.4
+AppVersion=0.23.5
 AppPublisher=ZLongLab
 AppPublisherURL=https://github.com/ZLongLab/SnapFlow
 DefaultDirName={code:DefaultInstallDir}
@@ -18,7 +18,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 OutputDir={#OutputDirPath}
-OutputBaseFilename=SnapFlow-0.23.4-Windows-x64-Setup
+OutputBaseFilename=SnapFlow-0.23.5-Windows-x64-Setup
 SetupIconFile=..\document_assistant\snapflow.ico
 UninstallDisplayIcon={app}\SnapFlow.exe
 Compression=lzma2/fast

@@ -26,7 +26,7 @@ class VideoTests(Fixture):
         overlay.selected.connect(photos.append);overlay.video_selected.connect(videos.append)
         overlay.start=QPointF(300,250);overlay.end=QPointF(100,150)
         self.assertEqual(overlay.mode,'photo');overlay.confirm();self.assertEqual(photos[0].size(),QSize(300,150))
-        overlay.mode_buttons['video'].click();overlay.confirm()
+        overlay.mode_actions['video'].trigger();overlay.confirm()
         self.assertEqual(len(photos),1);self.assertEqual(videos[0],overlay.selection_rect())
         second=SelectionOverlay(screen,image);self.assertEqual(second.mode,'photo')
         overlay.close();second.close()

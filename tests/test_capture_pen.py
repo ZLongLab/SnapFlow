@@ -59,19 +59,17 @@ class PenTests(unittest.TestCase):
         overlay.set_tool('pen');self.assertEqual(overlay.width_spin.value(),9)
         self.assertTrue(overlay.color_buttons[2].isChecked())
 
-    def test_modes_are_to_right_of_editing_actions_when_inline(self):
+    def test_mode_switch_stays_in_editing_toolbar(self):
         overlay=SelectionOverlay(SimpleNamespace(geometry=lambda:QRect(0,0,1600,720)),self.image(1600))
         overlay.show();overlay.begin_drag(QPointF(100,80));overlay.end_drag(QPointF(1300,430))
         self.app.processEvents();self.addCleanup(overlay.close)
         for tool in ('view','pen','mask','text'):
             overlay.set_tool(tool);overlay.position_actions();self.app.processEvents()
-            self.assertFalse(overlay._modes_stacked)
-            self.assertEqual(overlay._modes_side,'right')
-            self.assertGreater(overlay.modes.x(),overlay.selection_rect().right())
-            self.assertGreater(overlay.modes.x(),overlay.actions.geometry().right())
-            self.assertLessEqual(abs(overlay.actions.geometry().right()-round(overlay.selection_rect().right())),2)
+            self.assertTrue(overlay.mode_button.isVisible())
+            self.assertTrue(overlay.primary_capsule.isAncestorOf(overlay.mode_button))
+            self.assertFalse(overlay.actions.geometry().intersects(overlay.selection_rect().toRect()))
 
-    def test_right_aligned_stacked_modes_and_controls_remain_reachable(self):
+    def test_editing_and_mode_controls_remain_reachable(self):
         for width in (640,800,948,1280):
             overlay=self.overlay(width)
             for mode in ('photo','video','long'):
@@ -80,18 +78,13 @@ class PenTests(unittest.TestCase):
                     if mode=='photo':overlay.set_tool(tool)
                     overlay.position_actions();self.app.processEvents()
                     self.assertTrue(overlay.rect().contains(overlay.actions.geometry()))
-                    self.assertTrue(overlay.rect().contains(overlay.modes.geometry()))
-                    self.assertFalse(overlay.actions.geometry().intersects(overlay.modes.geometry()))
-                    action_widgets=[overlay.confirm_button,overlay.cancel_button]
+                    action_widgets=[overlay.confirm_button,overlay.cancel_button,overlay.mode_button]
+                    if mode == 'video':
+                        action_widgets.append(overlay.video_audio_combo)
                     if mode=='photo':action_widgets += list(overlay.tool_buttons.values())+[overlay.save_button]
                     for widget in action_widgets:
                         rect=QRect(widget.mapTo(overlay.actions,QPoint()),widget.size())
                         self.assertTrue(overlay.actions.rect().contains(rect),(width,mode,tool,widget.toolTip(),rect))
-                    for widget in overlay.mode_buttons.values():
-                        rect=QRect(widget.mapTo(overlay.modes,QPoint()),widget.size())
-                        self.assertTrue(overlay.modes.rect().contains(rect),(width,mode,tool,widget.toolTip(),rect))
-                    if overlay._modes_stacked:
-                        self.assertLessEqual(abs(overlay.actions.geometry().right()-overlay.modes.geometry().right()),14)
             overlay.close()
 
     def test_long_preview_pen_uses_same_pixel_stroke_and_undo(self):

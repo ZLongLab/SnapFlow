@@ -24,8 +24,8 @@ from .capture_icons import line_icon
 from .capture_markup import style_of
 from .capture_style import build_capture_qss
 from .capture_tools import COLOR_CHOICES, COLORS, normalize_tools
-from .capture_material import ACTIVE_ICON_COLOR, ICON_COLOR
-from .selection_overlay import CleanSpinBox, PANEL_STYLE
+from .capture_material import ACTIVE_ICON_COLOR, ICON_COLOR, PANEL_STYLE
+from .selection_overlay import CleanSpinBox
 from .windows_identity import apply_titlebar_theme
 
 

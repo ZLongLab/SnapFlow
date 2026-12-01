@@ -30,11 +30,11 @@ class InlineAnnotationCanvas(AnnotationCanvas):
         self.update()
 
     def _sync_mouse_passthrough(self):
-        # When in smart-pointer mode with zero marks, let SelectionOverlay receive
-        # press/move/double-click directly for zero-overhead native region dragging.
+        # When in move/adjust mode without an active text editor, let SelectionOverlay receive
+        # press/move/double-click directly so moving the selection works even over existing strokes.
         self.setAttribute(
             Qt.WidgetAttribute.WA_TransparentForMouseEvents,
-            self.tool == 'view' and not self.marks and self.text_editor is None,
+            self.tool == 'view' and self.text_editor is None,
         )
 
     def scale(self):
@@ -76,21 +76,22 @@ class InlineAnnotationCanvas(AnnotationCanvas):
 
     def _update_hover_cursor(self, local_pos):
         parent = self.parentWidget()
-        if parent is not None and hasattr(parent, 'hit_test_selection'):
+        if self.tool == 'view' and parent is not None and hasattr(parent, 'hit_test_selection'):
             overlay_pos = local_pos + QPointF(self.pos())
-            edge_only = self.tool not in ('view', 'select')
-            hit = parent.hit_test_selection(overlay_pos, edge_margin=5 if edge_only else 7)
+            hit = parent.hit_test_selection(overlay_pos, edge_margin=7)
             if hit in _RESIZE_HITS:
                 self.setCursor(parent.cursor_for_hit(hit))
                 return
         if self.tool == 'mask':
             self.setCursor(Qt.CursorShape.BlankCursor)
-        elif self.tool in ('view', 'select'):
+        elif self.tool == 'text':
+            self.setCursor(Qt.CursorShape.IBeamCursor)
+        elif self.tool == 'view':
+            self.setCursor(Qt.CursorShape.SizeAllCursor)
+        elif self.tool == 'select':
             img_pt = self.image_point(local_pos)
             if img_pt is not None and self.pick(img_pt) is not None:
                 self.setCursor(Qt.CursorShape.OpenHandCursor)
-            elif self.tool == 'view':
-                self.setCursor(Qt.CursorShape.SizeAllCursor)
             else:
                 self.setCursor(Qt.CursorShape.ArrowCursor)
         else:
@@ -144,16 +145,21 @@ class InlineAnnotationCanvas(AnnotationCanvas):
             painter.drawRect(mark_bounds(self.marks[self.selected_index], self.image.size()).adjusted(-4, -4, 4, 4))
         painter.restore()
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.setPen(QPen(QColor(SELECTION_COLOR), 1.5))
+        adjusting = self.tool == 'view'
+        border_pen = QPen(QColor(SELECTION_COLOR), 1.5 if adjusting else 1.25)
+        if not adjusting:
+            border_pen.setStyle(Qt.PenStyle.DashLine)
+        painter.setPen(border_pen)
         painter.drawRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5))
-        painter.setPen(QPen(QColor(HANDLE_COLOR), 1.4))
-        painter.setBrush(QColor('#ffffff'))
-        x, y = self.width() / 2, self.height() / 2
-        for point in (
-            QPointF(0, 0), QPointF(x, 0), QPointF(self.width(), 0), QPointF(self.width(), y),
-            QPointF(self.width(), self.height()), QPointF(x, self.height()), QPointF(0, self.height()), QPointF(0, y),
-        ):
-            painter.drawEllipse(point, 3.5, 3.5)
+        if adjusting:
+            painter.setPen(QPen(QColor(HANDLE_COLOR), 1.4))
+            painter.setBrush(QColor('#ffffff'))
+            x, y = self.width() / 2, self.height() / 2
+            for point in (
+                QPointF(0, 0), QPointF(x, 0), QPointF(self.width(), 0), QPointF(self.width(), y),
+                QPointF(self.width(), self.height()), QPointF(x, self.height()), QPointF(0, self.height()), QPointF(0, y),
+            ):
+                painter.drawEllipse(point, 3.5, 3.5)
         if self.tool == 'mask' and self.brush_position is not None:
             radius = self.brush_size * self.scale() / 2
             painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -186,19 +192,32 @@ class InlineAnnotationCanvas(AnnotationCanvas):
         if event.button() != Qt.MouseButton.LeftButton:
             return
         overlay_point = event.position() + QPointF(self.pos())
-        if parent is not None and hasattr(parent, 'hit_test_selection'):
-            edge_only = self.tool not in ('view', 'select')
-            hit = parent.hit_test_selection(overlay_point, edge_margin=5 if edge_only else 7)
+        if self.tool == 'view' and parent is not None and hasattr(parent, 'hit_test_selection'):
+            hit = parent.hit_test_selection(overlay_point, edge_margin=7)
             if hit in _RESIZE_HITS:
                 parent.begin_drag(overlay_point)
                 return
         if self.tool == 'text':
+            if parent is not None and hasattr(parent, 'clear_notice'):
+                parent.clear_notice()
             self.finish_text()
             anchor = self.image_point(event.position())
             if anchor is not None:
                 self.begin_text(anchor)
             return
-        if self.tool in ('view', 'select'):
+        if self.tool == 'view':
+            if parent is not None and hasattr(parent, 'clear_notice'):
+                parent.clear_notice()
+            if self.selected_index is not None:
+                self.selected_index = None
+                self.selection_changed.emit()
+                self.update()
+            if parent is not None:
+                parent.begin_drag(overlay_point)
+            return
+        if self.tool == 'select':
+            if parent is not None and hasattr(parent, 'clear_notice'):
+                parent.clear_notice()
             self.setFocus()
             img_pt = self.image_point(event.position())
             picked = self.pick(img_pt) if img_pt is not None else None
@@ -216,9 +235,9 @@ class InlineAnnotationCanvas(AnnotationCanvas):
                 self.selected_index = None
                 self.selection_changed.emit()
                 self.update()
-            if self.tool == 'view' and parent is not None:
-                parent.begin_drag(overlay_point)
             return
+        if parent is not None and hasattr(parent, 'clear_notice'):
+            parent.clear_notice()
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event):
@@ -341,6 +360,32 @@ class InlineAnnotationCanvas(AnnotationCanvas):
                 self.commit(marks)
         self.text_anchor = self.editing_mark = None
         self.update()
+
+    def cancel_active_gesture(self) -> bool:
+        if self.moving is not None:
+            if self.move_before is not None:
+                self.marks = self.move_before
+            self.moving = self.move_before = self._drag_base_pixmap = None
+            self.cached_marks = self.cached_pixmap = None
+            self._update_hover_cursor(QPointF(self.mapFromGlobal(QCursor.pos())))
+            self.update()
+            return True
+        if self.start is not None:
+            self.start = self.end = None
+            self.stroke = []
+            self.update()
+            return True
+        return False
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape:
+            parent = self.parentWidget()
+            if parent is not None and hasattr(parent, 'handle_escape'):
+                parent.handle_escape()
+                return
+            if self.cancel_active_gesture():
+                return
+        super().keyPressEvent(event)
 
     def edit_text(self):
         if self.selected_index is not None and self.marks[self.selected_index][0] == 'text':

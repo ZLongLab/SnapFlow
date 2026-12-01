@@ -12,21 +12,15 @@ ACTIVE_ICON_COLOR = '#4f46e5'
 MUTED_ICON_COLOR = '#6b7280'
 
 PANEL_STYLE = '''
-QFrame#selectionPanel, QFrame#captureModes, QFrame#styleSubBar {
+QFrame#selectionPanel, QFrame#styleSubBar {
     background:#fafaff;
     border:1px solid rgba(99,102,241,42);
     border-radius:12px;
 }
 QFrame#selectionPanel[frosted="true"],
-QFrame#captureModes[frosted="true"],
 QFrame#styleSubBar[frosted="true"] {
     background:transparent;
     border:0;
-}
-QFrame#modeTrack {
-    background:rgba(99,102,241,18);
-    border:0;
-    border-radius:8px;
 }
 QPushButton {
     font-family:"Microsoft YaHei UI";
@@ -61,6 +55,66 @@ QPushButton:disabled {
     background:transparent;
     border-color:transparent;
 }
+QPushButton#modeMenuButton {
+    color:#1e1b4b;
+    background:rgba(99,102,241,16);
+    border:1px solid rgba(99,102,241,42);
+    border-radius:8px;
+    padding:0 20px 0 9px;
+    font-size:12px;
+    font-weight:600;
+}
+QPushButton#modeMenuButton:hover {
+    background:rgba(99,102,241,26);
+    border-color:rgba(99,102,241,76);
+}
+QPushButton#modeMenuButton:pressed, QPushButton#modeMenuButton[menuOpen="true"] {
+    background:rgba(99,102,241,34);
+    border-color:#6366f1;
+    color:#4f46e5;
+}
+QPushButton#modeMenuButton:disabled {
+    color:#9ca3af;
+    background:rgba(99,102,241,8);
+    border-color:transparent;
+}
+QPushButton#moreActionsButton {
+    color:#374151;
+    background:transparent;
+    border:1px solid transparent;
+    border-radius:8px;
+    padding:0;
+}
+QPushButton#moreActionsButton:hover {
+    background:rgba(99,102,241,18);
+    color:#1e1b4b;
+}
+QPushButton#moreActionsButton[activeTool="true"], QPushButton#moreActionsButton[menuOpen="true"] {
+    color:#4f46e5;
+    background:rgba(99,102,241,30);
+}
+QPushButton#saveSelection {
+    color:#1e1b4b;
+    background:rgba(99,102,241,14);
+    border:1px solid rgba(99,102,241,54);
+    border-radius:8px;
+    padding:0 10px;
+    font-size:12px;
+    font-weight:600;
+}
+QPushButton#saveSelection:hover {
+    background:rgba(99,102,241,26);
+    border-color:rgba(99,102,241,105);
+    color:#312e81;
+}
+QPushButton#saveSelection:pressed {
+    background:rgba(99,102,241,38);
+}
+QPushButton#saveSelection:disabled {
+    color:#9ca3af;
+    background:transparent;
+    border-color:transparent;
+}
 QPushButton#cancelSelection {
     color:#6b7280;
     background:transparent;
@@ -80,7 +134,7 @@ QPushButton#confirmSelection {
     background:qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #6366f1, stop:1 #4f46e5);
     border:1px solid rgba(79,70,229,130);
     border-radius:8px;
-    padding:0 12px;
+    padding:0 11px;
     font-weight:600;
 }
 QPushButton#confirmSelection:hover {
@@ -89,28 +143,6 @@ QPushButton#confirmSelection:hover {
 }
 QPushButton#confirmSelection:pressed {
     background:#4338ca;
-}
-QPushButton#modePill {
-    color:#6b7280;
-    background:transparent;
-    border:1px solid transparent;
-    border-radius:7px;
-    padding:0 9px;
-    font-size:12px;
-    font-weight:500;
-}
-QPushButton#modePill:hover {
-    color:#374151;
-    background:rgba(255,255,255,150);
-}
-QPushButton#modePill:checked {
-    color:#4f46e5;
-    background:#ffffff;
-    border:1px solid rgba(99,102,241,38);
-    font-weight:600;
-}
-QPushButton#modePill:checked:hover {
-    background:#ffffff;
 }
 QPushButton#skipCountdown {
     color:#ffffff;
@@ -122,6 +154,19 @@ QPushButton#skipCountdown {
 }
 QPushButton#skipCountdown:hover {
     background:#059669;
+}
+QPushButton#noticeAction {
+    color:#4f46e5;
+    background:rgba(99,102,241,16);
+    border:1px solid rgba(99,102,241,44);
+    border-radius:6px;
+    padding:2px 8px;
+    font-size:11px;
+    font-weight:600;
+}
+QPushButton#noticeAction:hover {
+    background:rgba(99,102,241,28);
+    border-color:rgba(99,102,241,85);
 }
 QPushButton#colorChoice {
     border:1.5px solid rgba(30,27,75,48);
@@ -229,6 +274,41 @@ QToolTip {
     border:1px solid rgba(99,102,241,56);
     border-radius:6px;
     padding:5px 9px;
+}
+'''
+
+MENU_STYLE = '''
+QMenu#captureMenu {
+    font-family:"Microsoft YaHei UI";
+    font-size:12px;
+    color:#1e1b4b;
+    background:#fafaff;
+    border:1px solid rgba(99,102,241,56);
+    border-radius:10px;
+    padding:5px;
+}
+QMenu#captureMenu::item {
+    padding:6px 14px 6px 10px;
+    border-radius:6px;
+    margin:1px 0;
+}
+QMenu#captureMenu::item:selected {
+    background:rgba(99,102,241,22);
+    color:#4f46e5;
+}
+QMenu#captureMenu::item:disabled {
+    color:#9ca3af;
+    background:transparent;
+}
+QMenu#captureMenu::separator {
+    height:1px;
+    background:rgba(99,102,241,28);
+    margin:4px 8px;
+}
+QMenu#captureMenu::indicator {
+    width:14px;
+    height:14px;
+    margin-left:4px;
 }
 '''
 
