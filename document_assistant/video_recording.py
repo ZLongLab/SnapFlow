@@ -12,6 +12,7 @@ from PySide6.QtMultimedia import (QAudioBuffer, QAudioBufferInput, QMediaCapture
     QMediaFormat, QMediaRecorder, QVideoFrame, QVideoFrameInput)
 
 from .capture_pixels import crop_selection
+from .windows_hdr import HdrCapture
 from .video_audio import normalize_audio_mode, PcmTimeline, SystemAudioCapture
 
 
@@ -43,6 +44,7 @@ class RegionRecorder(QObject):
     def __init__(self,screen,rect,home,parent=None,grabber=None,*,audio_mode='silent',audio_factory=None):
         super().__init__(parent)
         self.screen=screen;self.rect=QRectF(rect);self.geometry=screen.geometry()
+        self.hdr = HdrCapture()
         self.grabber=grabber;self.home=Path(home);self.path=None
         self.frames=0;self.size=QSize();self.source_size=QSize();self.ready=False;self.stopping=False;self.done=False
         self.keep_file=False;self.interruption=''
@@ -63,6 +65,9 @@ class RegionRecorder(QObject):
     def image(self):
         if self.grabber:return self.grabber()
         if self.screen.geometry()!=self.geometry:raise OSError('屏幕配置已改变，请重新选择录制区域')
+        image = self.hdr.grab(self.screen, self.rect)
+        if image is not None:
+            return image
         frame=self.screen.grabWindow(0).toImage()
         if frame.isNull():raise OSError('无法获取屏幕画面')
         return crop_selection(frame,self.rect,self.geometry.size())
@@ -174,6 +179,7 @@ class RegionRecorder(QObject):
     def stop(self):
         if self.done or self.stopping:return
         if not self.frames:self.fail('尚未录到画面，请重试');return
+        self.hdr.close()
         self.stopping=True;self.timer.stop();self.guard.start(15000)
         if self.audio_source:
             self.audio_stop_frame=self.clock.elapsed()*self.audio_timeline.rate//1000
@@ -194,6 +200,7 @@ class RegionRecorder(QObject):
     def fail(self,message):
         if self.done:return
         self.keep_file=True
+        self.hdr.close()
         self.done=True;self.timer.stop();self.guard.stop()
         try:self.close_audio()
         except Exception:pass
@@ -206,6 +213,7 @@ class RegionRecorder(QObject):
     def quiesce(self):
         # Stop producing frames now; the preview may release its file handle later.
         # Set done first so encoder shutdown cannot send a late failure/completion.
+        self.hdr.close()
         self.done=True;self.timer.stop();self.guard.stop()
         try:self.close_audio()
         except Exception:pass

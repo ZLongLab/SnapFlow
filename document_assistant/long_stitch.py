@@ -420,6 +420,7 @@ class VerticalStitcher:
     def image(self):
         result=QImage(self.width,self.height,QImage.Format.Format_RGB32)
         if result.isNull():raise MemoryError('长图过大，无法分配图片内存')
+        result.setColorSpace(self.parts[0].colorSpace())
         painter=QPainter(result);y=0
         for part in self.parts:painter.drawImage(0,y,part);y+=part.height()
         if self.footer_part is not None:painter.drawImage(0,y,self.footer_part)

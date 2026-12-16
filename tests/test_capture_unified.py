@@ -89,13 +89,17 @@ class UnifiedCaptureToolbarTests(unittest.TestCase):
         self.select(overlay)
         self.assertTrue(overlay.actions.isAncestorOf(overlay.mode_button))
         self.assertGreater(overlay.actions.y(), overlay.selection_rect().bottom())
-        self.assertEqual(overlay.confirm_button.text(), '复制')
-        self.assertIn('保存', overlay.save_button.text())
+        self.assertEqual(overlay.confirm_button.accessibleName(), '复制')
+        self.assertIn('保存', overlay.save_button.accessibleName())
+        actions = [overlay.save_button, overlay.pin_button, overlay.cancel_button, overlay.confirm_button]
+        self.assertTrue(all(b.isVisible() and not b.icon().isNull() for b in actions))
+        self.assertTrue(all(a.geometry().right() < b.x() for a, b in zip(actions, actions[1:])))
         choose_capture_mode(overlay, 'video')
         self.assertEqual(overlay.mode_button.text(), '录屏')
         self.assertTrue(overlay.mode_actions['video'].isChecked())
         self.assertTrue(overlay.video_audio_combo.isVisible())
         self.assertTrue(overlay.save_button.isHidden())
+        self.assertTrue(overlay.pin_button.isHidden())
 
     def test_mode_switching_keeps_selection_and_annotations_and_audio_option(self):
         overlay=self.overlay();self.select(overlay);selection=overlay.selection_rect()
@@ -131,7 +135,7 @@ class UnifiedCaptureToolbarTests(unittest.TestCase):
                             controls = [overlay.mode_button, overlay.cancel_button, overlay.confirm_button]
                             if mode == 'photo':
                                 controls.extend([*overlay.tool_buttons.values(), overlay.more_button,
-                                                 overlay.undo_button, overlay.save_button])
+                                                 overlay.undo_button, overlay.save_button, overlay.pin_button])
                             if mode == 'video':
                                 controls.append(overlay.video_audio_combo)
                             for control in controls:
@@ -151,7 +155,8 @@ class UnifiedCaptureToolbarTests(unittest.TestCase):
             signal.connect(lambda image, key=name: results.append((key, image)))
         expected = overlay.rendered()
         self.assertEqual(expected.size(), QSize(415, 90))
-        for button, action in ((overlay.confirm_button, 'copy'), (overlay.save_button, 'save')):
+        for button, action in ((overlay.confirm_button, 'copy'), (overlay.save_button, 'save'),
+                               (overlay.pin_button, 'pin')):
             QTest.mouseClick(button, Qt.MouseButton.LeftButton)
             self.assertEqual(results, [(action, expected)])
             results.clear()

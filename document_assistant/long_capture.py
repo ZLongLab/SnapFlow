@@ -19,6 +19,7 @@ from PySide6.QtGui import QColor, QCursor, QFont, QImage, QLinearGradient, QPain
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 from .capture_icons import line_icon
 from .capture_pixels import crop_selection
+from .windows_hdr import HdrCapture
 from .long_stitch import VerticalStitcher
 from .video_ui import controls_position
 
@@ -505,6 +506,7 @@ class LongCaptureSession(QObject):
         self.rect = QRectF(rect)
         self.geometry = screen.geometry()
         self.grabber = grabber
+        self.hdr = HdrCapture()
         self.wheel_scroller = wheel_scroller
         self.stitcher = None
         self.pending = None
@@ -605,14 +607,21 @@ class LongCaptureSession(QObject):
             raise OSError('屏幕尺寸或缩放发生变化，已停止继续拼接')
         if self.grabber:
             return crop_selection(self.grabber(), self.rect, self.geometry.size())
+        image = self.hdr.grab(self.screen, self.rect)
+        if image is not None:
+            return image
         return capture_region(self.screen, self.rect, self.geometry)
+
+    def _initialize_stitcher(self):
+        first = self.initial_frame if self.initial_frame is not None else self.frame()
+        self.stitcher = VerticalStitcher(first)
+        self.initial_frame = None
 
     def start(self):
         if self.done or self.stitcher:
             return
         try:
-            self.stitcher = VerticalStitcher(self.initial_frame if self.initial_frame is not None else self.frame())
-            self.initial_frame = None
+            self._initialize_stitcher()
             self.keys = CaptureKeys(self.finish, self.cancel)
             self.outline = RegionOutline(self.global_rect)
             self.outline.show()
@@ -842,9 +851,10 @@ class LongCaptureSession(QObject):
         self.done = True
         self.timer.stop()
         try:
-            if not self.stitcher:
-                raise ValueError('尚未获取长截图画面')
-            if not warning:
+            if self.stitcher is None:
+                # The finish hotkey can arrive during the overlay handoff.
+                self._initialize_stitcher()
+            elif not warning:
                 try:
                     frame = self.frame()
                     reference = self.stitcher.previous
@@ -879,6 +889,7 @@ class LongCaptureSession(QObject):
         self.cancelled.emit()
 
     def teardown(self):
+        self.hdr.close()
         self.timer.stop()
         self._auto_timer.stop()
         self.auto_scrolling = False

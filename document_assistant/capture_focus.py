@@ -67,6 +67,20 @@ def _physical_monitors():
     return monitors
 
 
+def _screen_native_bounds(screen, monitors):
+    geometry = screen.geometry()
+    named = monitors.get(screen.name()) if hasattr(screen, 'name') else None
+    if named is not None:
+        return named
+    # Qt on Windows keeps native desktop origins even when the logical size is scaled.
+    left, top = geometry.x(), geometry.y()
+    for bounds in monitors.values():
+        if bounds[:2] == (left, top):
+            return bounds
+    ratio = screen.devicePixelRatio() if hasattr(screen, 'devicePixelRatio') else 1.0
+    return left, top, left + round(geometry.width() * ratio), top + round(geometry.height() * ratio)
+
+
 def visible_window_rects_by_screen(screens, exclude_pid=None):
     """Capture visible top-level window rects in Z-order mapped to each screen's local logical coords.
 
@@ -130,16 +144,7 @@ def visible_window_rects_by_screen(screens, exclude_pid=None):
             geom = screen.geometry()
             if geom.width() <= 0 or geom.height() <= 0:
                 continue
-            name = screen.name() if hasattr(screen, 'name') else ''
-            mon = monitors.get(name)
-            if mon is None and len(monitors) == 1:
-                mon = next(iter(monitors.values()))
-            if mon is None:
-                dpr = float(screen.devicePixelRatio()) if hasattr(screen, 'devicePixelRatio') else 1.0
-                ml, mt = round(geom.left() * dpr), round(geom.top() * dpr)
-                mr, mb = ml + round(geom.width() * dpr), mt + round(geom.height() * dpr)
-            else:
-                ml, mt, mr, mb = mon
+            ml, mt, mr, mb = _screen_native_bounds(screen, monitors)
             mw = max(1, mr - ml)
             mh = max(1, mb - mt)
             sx = geom.width() / mw

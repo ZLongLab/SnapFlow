@@ -1,12 +1,18 @@
-"""Mist White & Soft Iris frosted glass materials for SnapFlow capture overlays."""
+"""Frosted capture controls and shared annotation editor styles."""
 from PySide6.QtCore import QPoint, QRectF, Qt
 from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame
 
-# Palette #4: Mist White & Soft Iris Indigo (Arc / Figma airy light glass)
-SELECTION_COLOR = '#6366f1'
-CORNER_COLOR = '#818cf8'
-HANDLE_COLOR = '#4f46e5'
+# Capture overlay. Keep the light editor palette separate.
+SELECTION_COLOR = '#59bfff'
+CORNER_COLOR = '#9ddeff'
+HANDLE_COLOR = '#238cdd'
+DOCK_ICON = '#e4edf8'
+DOCK_ACCENT = '#92deff'
+DOCK_INK = '#092f50'
+PIN_ICON = '#ffcf82'
+BADGE_FILL = '#ed12243a'
+BADGE_EDGE = '#5584c6f5'
 ICON_COLOR = '#374151'
 ACTIVE_ICON_COLOR = '#4f46e5'
 MUTED_ICON_COLOR = '#6b7280'
@@ -281,9 +287,9 @@ MENU_STYLE = '''
 QMenu#captureMenu {
     font-family:"Microsoft YaHei UI";
     font-size:12px;
-    color:#1e1b4b;
-    background:#fafaff;
-    border:1px solid rgba(99,102,241,56);
+    color:#e4edf8;
+    background:#14263d;
+    border:1px solid #405b79;
     border-radius:10px;
     padding:5px;
 }
@@ -293,8 +299,8 @@ QMenu#captureMenu::item {
     margin:1px 0;
 }
 QMenu#captureMenu::item:selected {
-    background:rgba(99,102,241,22);
-    color:#4f46e5;
+    background:#284d70;
+    color:#ffffff;
 }
 QMenu#captureMenu::item:disabled {
     color:#9ca3af;
@@ -302,7 +308,7 @@ QMenu#captureMenu::item:disabled {
 }
 QMenu#captureMenu::separator {
     height:1px;
-    background:rgba(99,102,241,28);
+    background:rgba(182,216,248,48);
     margin:4px 8px;
 }
 QMenu#captureMenu::indicator {
@@ -313,8 +319,58 @@ QMenu#captureMenu::indicator {
 '''
 
 
+DOCK_STYLE = '''
+QFrame#selectionPanel, QFrame#annotationOptions { background:transparent; border:0; }
+QPushButton {
+    background:transparent; border:1px solid transparent; border-radius:9px; padding:0;
+    color:#eaf4ff; font:12px "Microsoft YaHei UI";
+}
+QPushButton:focus { border-color:rgba(169,218,255,90); }
+QPushButton:hover, QPushButton[menuOpen="true"] { background:rgba(207,234,255,32); }
+QPushButton:checked, QPushButton[activeTool="true"] {
+    background:rgba(67,172,255,48); border-color:rgba(126,210,255,76);
+}
+QPushButton:pressed { background:rgba(146,210,255,56); }
+QPushButton#pinSelection:hover { background:rgba(255,196,99,38); }
+QPushButton#cancelSelection:hover { background:#c24756; }
+QPushButton#confirmSelection {
+    color:#092f50; font-weight:600; border-color:rgba(218,248,255,152);
+    background:qlineargradient(x1:0,y1:0,x2:1,y2:1,stop:0 #a4edff,stop:1 #65b5ff);
+}
+QPushButton#confirmSelection:hover { background:#a7e6ff; }
+QPushButton#confirmSelection:pressed { background:#60aeed; }
+QPushButton#modeMenuButton { padding:0 21px 0 8px; font-weight:600; }
+QPushButton#modeMenuButton:focus { border-color:transparent; color:#a4e3ff; }
+QPushButton#modeMenuButton:hover { background:rgba(203,229,255,32); }
+QPushButton#skipCountdown { padding:0 8px; background:#246098; }
+QPushButton:disabled, QPushButton#confirmSelection:disabled {
+    color:#a4b4c8; background:transparent; border-color:transparent;
+}
+QFrame#selectionDivider { background:rgba(182,216,248,55); border:0; }
+QLabel { color:#dae8fa; font:12px "Microsoft YaHei UI"; background:transparent; }
+QLabel#styleHint { color:#bfcee1; font-size:11px; }
+QPushButton#colorChoice { border:1px solid rgba(255,255,255,100); border-radius:8px; }
+QPushButton#colorChoice:hover { border-color:white; }
+QPushButton#colorChoice:checked { border:2px solid #98ddff; }
+QSpinBox {
+    background:rgba(208,231,255,30); color:#f2f7ff; border:0; border-radius:6px;
+    font:600 12px "Segoe UI"; padding:0 4px 0 5px;
+}
+QSpinBox::up-button, QSpinBox::down-button { width:16px; border:0; background:transparent; }
+QSpinBox::up-arrow, QSpinBox::down-arrow { image:none; width:0; height:0; }
+QLabel#selectionHint { color:#d3e3f5; background:transparent; font:12px "Microsoft YaHei UI"; }
+QComboBox#captureAudio {
+    background:#344d68; color:#f0f6ff; border:0; border-radius:7px; padding:3px 8px;
+}
+QComboBox#captureAudio QAbstractItemView {
+    background:#192c44; color:#f0f6ff; selection-background-color:#315a7c;
+}
+QToolTip { color:white; background:#192c44; padding:5px 8px; border:1px solid #455e78; }
+'''
+
+
 class CaptureGlassPanel(QFrame):
-    """Independent mist-white frosted glass capsule sampling the frozen screen behind it."""
+    """Sample the frozen screen behind each toolbar or message."""
 
     def __init__(self, overlay, parent=None, *, radius: int = 12, object_name: str = 'selectionPanel'):
         super().__init__(parent if parent is not None else overlay)
@@ -322,7 +378,8 @@ class CaptureGlassPanel(QFrame):
         self._radius = int(radius)
         self.setObjectName(object_name)
         self.setProperty('frosted', True)
-        self.setStyleSheet(PANEL_STYLE)
+        self._dark_dock = object_name in ('selectionPanel', 'annotationOptions')
+        self.setStyleSheet(DOCK_STYLE if self._dark_dock else PANEL_STYLE)
 
     def paintEvent(self, event):
         overlay = self._overlay
@@ -353,6 +410,18 @@ class CaptureGlassPanel(QFrame):
             frost,
             QRectF(origin.x() * sx, origin.y() * sy, self.width() * sx, self.height() * sy),
         )
+        if self._dark_dock:
+            glass = QLinearGradient(0, 0, self.width() * .35, self.height() * 2)
+            glass.setColorAt(0, QColor(31, 54, 82, 222))
+            glass.setColorAt(1, QColor(13, 29, 52, 227))
+            painter.fillRect(self.rect(), glass)
+            rim = QLinearGradient(0, 0, 0, self.height())
+            rim.setColorAt(0, QColor(210, 240, 255, 105))
+            rim.setColorAt(1, QColor(142, 195, 247, 35))
+            painter.setPen(QPen(rim, 1))
+            painter.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), r, r)
+            painter.end()
+            return
         # Airy mist-white glass veil (soft lavender cool tint, crisp readability on any wallpaper)
         painter.fillRect(self.rect(), QColor(250, 250, 255, 238))
         # Subtle pearlescent top sheen
@@ -384,7 +453,7 @@ def paint_panel_shadows(painter, panels, overlay=None):
             rect = QRectF(panel.geometry()).translated(0, 4)
         radius = float(getattr(panel, '_radius', 12))
         for spread, alpha in ((10, 4), (7, 5), (4, 7), (2, 9), (0, 12)):
-            painter.setBrush(QColor(30, 27, 75, alpha))
+            painter.setBrush(QColor(4, 16, 36, alpha))
             painter.drawRoundedRect(
                 rect.adjusted(-spread, -spread, spread, spread),
                 radius + spread * 0.65,

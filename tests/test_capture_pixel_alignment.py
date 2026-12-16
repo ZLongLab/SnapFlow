@@ -1,11 +1,22 @@
 """Regression for native DPR versus rounded Windows screen geometry."""
 import unittest
+from types import SimpleNamespace
 from PySide6.QtCore import QRect,QRectF,QSize
 from PySide6.QtGui import QColor,QImage
 from document_assistant.capture_pixels import crop_selection,pixel_scale,selection_pixels
 
 
 class PixelAlignmentTests(unittest.TestCase):
+    def test_window_snap_matches_friendly_display_name_by_unscaled_origin(self):
+        from document_assistant.capture_focus import _screen_native_bounds
+        screen = SimpleNamespace(name=lambda: 'Portrait monitor',
+                                 geometry=lambda: QRect(-1600, -301, 1067, 1707),
+                                 devicePixelRatio=lambda: 1.5)
+        bounds = (-1600, -301, 0, 2259)
+        monitors = {'DISPLAY1': bounds, 'DISPLAY2': (0, 0, 1920, 1080)}
+        self.assertEqual(_screen_native_bounds(screen, monitors), bounds)
+        self.assertEqual(_screen_native_bounds(screen, {})[:2], bounds[:2])
+
     def test_150_percent_screen_keeps_native_origin_and_pixel_extent(self):
         image=QImage(2560,1600,QImage.Format.Format_RGB32)
         image.fill(QColor('#223344'));image.setDevicePixelRatio(1.5)

@@ -1,5 +1,6 @@
 """Local screen selection, editable annotations, PNG export and tray lifecycle."""
 import json
+import logging
 import math
 import os
 import time
@@ -66,7 +67,11 @@ from .capture_markup import draw_annotation, render_annotations
 from .capture_pixels import crop_selection
 from .capture_style import CAPTURE_QSS, build_capture_qss
 from .ui_flow import FlowLayout
+from .windows_hdr import grab_hdr_image
 from .windows_identity import ICON_PATH, apply_dark_titlebar, apply_titlebar_theme
+
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def save_png(image, directory, now=None):
@@ -1112,13 +1117,25 @@ class CaptureController:
                 self.hud.dismiss()
             if frames is None:
                 frames = [(screen, screen.grabWindow(0).toImage()) for screen in self.app.screens()]
-            if not frames or any(image.isNull() for _, image in frames):
+            if not frames:
                 raise OSError('无法读取屏幕画面')
             win_rects = visible_window_rects_by_screen([screen for screen, _ in frames])
             directory = Path(self.settings['directory']).resolve()
             desktop = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DesktopLocation)).resolve()
             save_label = '存桌面' if directory == desktop else '保存'
-            for screen, image in frames:
+            for screen, legacy_image in frames:
+                # DirectX capture runs here, outside the low-level keyboard hook.
+                # Use the same corrected image for preview and long screenshot seed.
+                image, hdr_error = legacy_image, False
+                try:
+                    hdr_image = grab_hdr_image(screen)
+                    if hdr_image is not None:
+                        image = hdr_image
+                except OSError:
+                    hdr_error = True
+                    _LOGGER.debug('HDR screenshot fell back to Qt', exc_info=True)
+                if image.isNull():
+                    raise OSError('无法读取屏幕画面')
                 overlay = SelectionOverlay(
                     screen,
                     image,
@@ -1147,6 +1164,8 @@ class CaptureController:
                 overlay.cancelled.connect(self.cancel)
                 if getattr(self, 'initial_mode', 'photo') != 'photo':
                     overlay.set_mode(self.initial_mode)
+                if hdr_error:
+                    overlay.show_error('本次未启用 HDR 校正，高光可能偏亮')
                 self.overlays.append(overlay)
             self.initial_mode = 'photo'
             # Every snapshot is taken before any selection overlay becomes visible.
@@ -1287,7 +1306,7 @@ class CaptureController:
         self.close_overlays()
         self.finished()
         self.pin_image(image, screen=target_screen, target_rect=target_rect)
-        self.notify('已原位贴到桌面', '滚轮缩放 · Ctrl+滚轮透明度 · 双击收起 · Esc/中键关闭')
+        self.notify('已原位贴到桌面', '滚轮缩放 · Ctrl+0 还原大小 · Alt+滚轮调透明度 · Esc 关闭')
 
     def pin_clipboard(self):
         image = QApplication.clipboard().image()
@@ -1376,7 +1395,9 @@ class CaptureController:
             initial = None
             for overlay in self.overlays:
                 if overlay.screen_ref == screen:
-                    initial = crop_selection(overlay.image, rect, screen.geometry().size())
+                    seed = overlay.image
+                    if not seed.isNull():
+                        initial = crop_selection(seed, rect, screen.geometry().size())
                     break
             session = LongCaptureSession(screen, rect, key, self.window, initial_frame=initial)
             self.long_capture = session

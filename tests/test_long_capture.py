@@ -95,6 +95,32 @@ class LongSessionTests(unittest.TestCase):
         session.start();session.timer.stop();self.addCleanup(session.cancel)
         return session,current
 
+    def test_finishing_before_delayed_start_keeps_first_screen_once(self):
+        from document_assistant.long_capture import LongCaptureSession
+        first = self.page.copy(0, 0, 900, 900)
+        screen = SimpleNamespace(geometry=lambda: QRect(0, 0, 900, 900),
+                                 availableGeometry=lambda: QRect(0, 0, 900, 1100))
+        for seed in (first, None):
+            with self.subTest(has_seed=seed is not None):
+                reads, completed, failures = [], [], []
+                def grab():
+                    reads.append(1)
+                    return first
+                session = LongCaptureSession(screen, QRectF(0, 0, 900, 900), 'Alt+A',
+                                             grabber=grab, initial_frame=seed)
+                session.completed.connect(lambda *args: completed.append(args))
+                session.failed.connect(failures.append)
+                session.finish()
+                session.start()
+                session.finish()
+                self.assertEqual(failures, [])
+                self.assertEqual(len(completed), 1)
+                image, warning, count = completed[0]
+                self.assertEqual((image, count), (first, 1))
+                self.assertIn('一屏', warning)
+                self.assertEqual(len(reads), int(seed is None))
+                self.assertFalse(session.timer.isActive())
+
     def test_capture_cadence_keeps_intermediate_wheel_frames(self):
         session,_=self.session()
         self.assertLessEqual(session.timer.interval(),50)

@@ -44,6 +44,38 @@ class GalleryStorageTests(unittest.TestCase):
                 return card
         self.fail(f'Card for {filename} not found')
 
+    def test_disappearing_image_during_refresh_keeps_other_cards(self):
+        directory = self.home / 'gallery'
+        directory.mkdir()
+        for name in ('keep.png', 'changing.png'):
+            self.assertTrue(self.image.save(str(directory / name)))
+        (self.home / 'screenshot.json').write_text(json.dumps({'directory': str(directory)}), encoding='utf-8')
+        window = self.window()
+        disappearing = directory / 'changing.png'
+        real_stat = Path.stat
+        def stat(path, *args, **kwargs):
+            if path == disappearing:
+                raise PermissionError('file is being moved')
+            return real_stat(path, *args, **kwargs)
+        with patch.object(Path, 'stat', stat):
+            window.refresh_recent()
+        self.assertEqual(window.recent_count.text(), '最近 1 项')
+        self._card_by_name(window, 'keep.png')
+
+    def test_switching_gallery_filters_clears_previous_spacer_rows(self):
+        directory = self.home / 'gallery'
+        directory.mkdir()
+        for index in range(5):
+            self.assertTrue(self.image.save(str(directory / f'{index}.png')))
+        (directory / 'sample.mp4').touch()
+        (self.home / 'screenshot.json').write_text(json.dumps({'directory': str(directory)}), encoding='utf-8')
+        window = self.window()
+        for kind, spacer in [('video', 1), ('all', 2), ('history', None)]:
+            window.set_gallery_filter(kind)
+            layout = window.gallery_layout
+            self.assertEqual([r for r in range(layout.rowCount()) if layout.rowStretch(r)],
+                             [spacer] if spacer is not None else [])
+
     def test_every_card_action_receives_the_corresponding_path(self):
         for name, legacy_tab, methods in [
             ('img.png', False, ['copy_recent_image', 'pin_recent_image', 'beautify_recent_image', 'edit_recent_image']),

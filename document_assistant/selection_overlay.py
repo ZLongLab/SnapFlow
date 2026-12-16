@@ -29,8 +29,12 @@ from .capture_material import (
     SELECTION_COLOR,
     CORNER_COLOR,
     HANDLE_COLOR,
-    ICON_COLOR,
-    ACTIVE_ICON_COLOR,
+    DOCK_ICON,
+    DOCK_ACCENT,
+    DOCK_INK,
+    PIN_ICON,
+    BADGE_FILL,
+    BADGE_EDGE,
     MUTED_ICON_COLOR,
     paint_panel_shadows,
 )
@@ -90,7 +94,7 @@ class SizeDotButton(QPushButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor('#4f46e5' if self.isChecked() else '#4b5563'))
+        p.setBrush(QColor(DOCK_ACCENT if self.isChecked() else DOCK_ICON))
         p.drawEllipse(QPointF(self.width() / 2, self.height() / 2), self._radius, self._radius)
         p.end()
 
@@ -102,7 +106,7 @@ class CleanSpinBox(QSpinBox):
         super().paintEvent(event)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(QColor('#4b5563'), 1.35, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        p.setPen(QPen(self.palette().text().color(), 1.35, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
         cx = self.width() - 8.5
         mid = self.height() / 2.0
         uy = mid * 0.52
@@ -121,7 +125,7 @@ class ModeMenuButton(QPushButton):
         super().paintEvent(event)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        color = MUTED_ICON_COLOR if not self.isEnabled() else (ACTIVE_ICON_COLOR if self.property('menuOpen') else ICON_COLOR)
+        color = MUTED_ICON_COLOR if not self.isEnabled() else (DOCK_ACCENT if self.property('menuOpen') else DOCK_ICON)
         p.setPen(QPen(QColor(color), 1.45, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
         cx = self.width() - 10.5
         cy = self.height() / 2.0 + 0.5
@@ -141,9 +145,9 @@ class MoreActionsButton(QPushButton):
         if not self.isEnabled():
             color = MUTED_ICON_COLOR
         elif self.property('activeTool') or self.property('menuOpen'):
-            color = ACTIVE_ICON_COLOR
+            color = DOCK_ACCENT
         else:
-            color = ICON_COLOR
+            color = DOCK_ICON
         p.setBrush(QColor(color))
         cx = self.width() / 2.0
         cy = self.height() / 2.0
@@ -225,7 +229,7 @@ class SelectionOverlay(QWidget):
         self.toolbar_layout.setContentsMargins(0, 0, 0, 0)
         self.toolbar_layout.setSpacing(6)
 
-        self.primary_capsule = CaptureGlassPanel(self, self.actions, radius=12, object_name='selectionPanel')
+        self.primary_capsule = CaptureGlassPanel(self, self.actions, radius=14, object_name='selectionPanel')
         self.primary_capsule.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         self.primary_rows_layout = QVBoxLayout(self.primary_capsule)
         self.primary_rows_layout.setContentsMargins(7, 5, 7, 5)
@@ -247,7 +251,7 @@ class SelectionOverlay(QWidget):
         self.mode_button = ModeMenuButton('截图', self.primary_capsule)
         self.mode_button.setObjectName('modeMenuButton')
         self.mode_button.setFixedHeight(30)
-        self.mode_button.setIcon(line_icon('capture', ACTIVE_ICON_COLOR))
+        self.mode_button.setIcon(line_icon('capture', DOCK_ICON))
         self.mode_button.setIconSize(QSize(15, 15))
         self.mode_button.setAccessibleName('切换模式')
         self.mode_button.setToolTip('切换模式：截图 / 长截图 / 录屏')
@@ -261,7 +265,7 @@ class SelectionOverlay(QWidget):
         self.mode_action_group.setExclusive(True)
         self.mode_actions = {}
         for key, label, icon_name, desc in _MODES:
-            action = QAction(line_icon(icon_name, ICON_COLOR), label, self.mode_menu)
+            action = QAction(line_icon(icon_name, DOCK_ICON), label, self.mode_menu)
             action.setCheckable(True)
             action.setToolTip(desc)
             action.triggered.connect(lambda _=False, value=key: self.set_mode(value, True))
@@ -312,16 +316,16 @@ class SelectionOverlay(QWidget):
             ('rectangle', '矩形标注 (R) · 再次点击切回移动/调整', 'rectangle'),
             ('arrow', '箭头标注 (A) · 再次点击切回移动/调整', 'arrow'),
             ('pen', '画笔标注 (B / P) · 再次点击切回移动/调整', 'pen'),
-            ('text', '文字标注 (T) · 再次点击切回移动/调整', 'text'),
             ('mask', '马赛克 (M) · 再次点击切回移动/调整', 'mask'),
+            ('text', '文字标注 (T) · 再次点击切回移动/调整', 'text'),
         ]:
             button = QPushButton(self.primary_capsule)
             button.setFixedSize(28, 28)
             button.setCheckable(True)
             button.setToolTip(title)
             button.setAccessibleName(title)
-            button.setIcon(line_icon(icon, ICON_COLOR))
-            button.setIconSize(QSize(16, 16))
+            button.setIcon(line_icon(icon, DOCK_ICON))
+            button.setIconSize(QSize(22, 22))
             button.clicked.connect(lambda _=False, value=key: self._toggle_tool(value))
             self.tool_group.addButton(button)
             self.tool_buttons[key] = button
@@ -338,8 +342,8 @@ class SelectionOverlay(QWidget):
 
         self.undo_button = QPushButton(self.primary_capsule)
         self.undo_button.setFixedSize(28, 28)
-        self.undo_button.setIcon(line_icon('undo', ICON_COLOR))
-        self.undo_button.setIconSize(QSize(16, 16))
+        self.undo_button.setIcon(line_icon('undo', DOCK_ICON))
+        self.undo_button.setIconSize(QSize(21, 21))
         self.undo_button.setToolTip('撤销 · Ctrl+Z')
         self.undo_button.setAccessibleName('撤销')
         self.undo_button.clicked.connect(self.undo)
@@ -354,7 +358,7 @@ class SelectionOverlay(QWidget):
         self.more_button.setToolTip('更多标注与操作（荧光笔 / 序号 / 贴图 / 美化 / 另存为）')
         self.more_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more_button.clicked.connect(self._open_more_menu)
-        self.action_layout.addWidget(self.more_button)
+        self.action_layout.insertWidget(self.action_layout.indexOf(self.undo_button), self.more_button)
         self.photo_controls.append(self.more_button)
 
         self.more_menu = self._make_menu()
@@ -365,7 +369,7 @@ class SelectionOverlay(QWidget):
             ('highlighter', '荧光笔 (H)', 'highlighter'),
             ('step', '序号标注 (N)', 'step'),
         ]:
-            action = QAction(line_icon(icon_name, ICON_COLOR), label, self.more_menu)
+            action = QAction(line_icon(icon_name, DOCK_ICON), label, self.more_menu)
             action.setCheckable(True)
             action.triggered.connect(lambda _=False, value=key: self.set_tool(value))
             self.more_menu.addAction(action)
@@ -373,25 +377,25 @@ class SelectionOverlay(QWidget):
         self.edit_marks_action = self.more_tool_actions['select']
         self.more_menu.addSeparator()
 
-        self.redo_action = QAction(line_icon('redo', ICON_COLOR), '重做 (Ctrl+Y)', self.more_menu)
+        self.redo_action = QAction(line_icon('redo', DOCK_ICON), '重做 (Ctrl+Y)', self.more_menu)
         self.redo_action.setEnabled(False)
         self.redo_action.triggered.connect(lambda _=False: self.redo())
         self.more_menu.addAction(self.redo_action)
 
-        self.reselect_action = QAction(line_icon('capture', ICON_COLOR), '重新框选', self.more_menu)
+        self.reselect_action = QAction(line_icon('capture', DOCK_ICON), '重新框选', self.more_menu)
         self.reselect_action.triggered.connect(lambda _=False: self.reset_selection())
         self.more_menu.addAction(self.reselect_action)
         self.more_menu.addSeparator()
 
-        self.pin_action = QAction(line_icon('pin', ICON_COLOR), '贴到屏幕 (F / Ctrl+P)', self.more_menu)
+        self.pin_action = QAction(line_icon('pin', PIN_ICON), '贴到屏幕 (F / Ctrl+P)', self.more_menu)
         self.pin_action.triggered.connect(lambda _=False: self.pin())
         self.more_menu.addAction(self.pin_action)
 
-        self.beautify_action = QAction(line_icon('sparkle', ICON_COLOR), '美化套壳', self.more_menu)
+        self.beautify_action = QAction(line_icon('sparkle', DOCK_ICON), '美化套壳', self.more_menu)
         self.beautify_action.triggered.connect(lambda _=False: self.beautify())
         self.more_menu.addAction(self.beautify_action)
 
-        self.save_as_action = QAction(line_icon('save', ICON_COLOR), '另存为… (Ctrl+Shift+S)', self.more_menu)
+        self.save_as_action = QAction(line_icon('save', DOCK_ICON), '另存为… (Ctrl+Shift+S)', self.more_menu)
         self.save_as_action.triggered.connect(lambda _=False: self.save_as())
         self.more_menu.addAction(self.save_as_action)
 
@@ -401,17 +405,27 @@ class SelectionOverlay(QWidget):
         self.confirm_divider.setFixedSize(1, 16)
         self.action_layout.addWidget(self.confirm_divider)
 
-        self.save_button = QPushButton('保存', self.primary_capsule)
+        self.save_button = QPushButton(self.primary_capsule)
         self.save_button.setObjectName('saveSelection')
         self.save_button.setFixedHeight(30)
-        self.save_button.setIcon(line_icon('save', ICON_COLOR))
-        self.save_button.setIconSize(QSize(14, 14))
+        self.save_button.setIcon(line_icon('download', DOCK_ICON))
+        self.save_button.setIconSize(QSize(21, 21))
         self.save_button.setToolTip('保存 PNG 并复制 (Ctrl+S) · Ctrl+Shift+S 另存为')
         self.save_button.setAccessibleName('保存图片')
         self.save_label = '保存'
         self.save_button.clicked.connect(self.save)
         self.action_layout.addWidget(self.save_button)
         self.photo_controls.append(self.save_button)
+
+        self.pin_button = QPushButton(self.primary_capsule)
+        self.pin_button.setObjectName('pinSelection')
+        self.pin_button.setIcon(line_icon('pin', PIN_ICON))
+        self.pin_button.setIconSize(QSize(22, 22))
+        self.pin_button.setAccessibleName('钉到桌面')
+        self.pin_button.setToolTip('钉到桌面 (F / Ctrl+P) · 置顶后滚轮缩放')
+        self.pin_button.clicked.connect(self.pin)
+        self.action_layout.addWidget(self.pin_button)
+        self.photo_controls.append(self.pin_button)
 
         self.skip_countdown_button = QPushButton('立即开始', self.primary_capsule)
         self.skip_countdown_button.setObjectName('skipCountdown')
@@ -430,24 +444,27 @@ class SelectionOverlay(QWidget):
         self.confirm_button.setIconSize(QSize(14, 14))
         self.confirm_button.setToolTip(self._photo_copy_tooltip())
         self.confirm_button.clicked.connect(lambda: self.confirm())
-        self.action_layout.addWidget(self.confirm_button)
 
         cancel = QPushButton(self.primary_capsule)
         cancel.setObjectName('cancelSelection')
         cancel.setFixedSize(28, 28)
-        cancel.setIcon(line_icon('close', MUTED_ICON_COLOR))
-        cancel.setIconSize(QSize(15, 15))
+        cancel.setIcon(line_icon('close', DOCK_ICON))
+        cancel.setIconSize(QSize(24, 24))
         self.cancel_button = cancel
         cancel.setToolTip('取消 · Esc')
         cancel.setAccessibleName('取消截图')
         cancel.clicked.connect(self.cancelled.emit)
         self.action_layout.addWidget(cancel)
+        self.action_layout.addWidget(self.confirm_button)
+        for button in self.primary_capsule.findChildren(QPushButton):
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
 
         self._commit_widgets = (
             self.save_button,
+            self.pin_button,
             self.skip_countdown_button,
-            self.confirm_button,
             self.cancel_button,
+            self.confirm_button,
         )
         self._align_row(self.action_layout)
 
@@ -478,7 +495,7 @@ class SelectionOverlay(QWidget):
         self.toolbar_layout.addWidget(self.error_banner, 0, Qt.AlignmentFlag.AlignRight)
 
         # Row 2: Independent floating secondary style sub-capsule (keeps Row 1 width rock-solid)
-        self.style_bar = CaptureGlassPanel(self, self.actions, radius=10, object_name='styleSubBar')
+        self.style_bar = CaptureGlassPanel(self, self.actions, radius=12, object_name='annotationOptions')
         self.style_bar.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         style_row = QHBoxLayout(self.style_bar)
         style_row.setContentsMargins(10, 5, 10, 5)
@@ -688,7 +705,9 @@ class SelectionOverlay(QWidget):
     def _sync_primary_action(self):
         if self.selection_locked:
             return
-        self.confirm_button.setText(_PRIMARY_ACTION_TEXT[self.mode])
+        photo = self.mode == 'photo'
+        self.confirm_button.setAccessibleName(_PRIMARY_ACTION_TEXT[self.mode])
+        self.confirm_button.setText('' if photo else _PRIMARY_ACTION_TEXT[self.mode])
         self.confirm_button.setToolTip(
             '开始' + audio_label(self.video_audio_mode) + '录屏'
             if self.mode == 'video'
@@ -696,16 +715,17 @@ class SelectionOverlay(QWidget):
             if self.mode == 'long'
             else self._photo_copy_tooltip()
         )
-        icon_name = 'video' if self.mode == 'video' else 'scroll' if self.mode == 'long' else 'copy'
-        self.confirm_button.setIcon(line_icon(icon_name, '#ffffff'))
-        self.confirm_button.setIconSize(QSize(14, 14))
+        icon_name = 'video' if self.mode == 'video' else 'scroll' if self.mode == 'long' else 'check'
+        self.confirm_button.setIcon(line_icon(icon_name, DOCK_INK))
+        self.confirm_button.setIconSize(QSize(25, 25) if photo else QSize(18, 18))
+        self.confirm_button.setFixedSize(38 if photo else self.confirm_button.sizeHint().width() + 14, 36)
 
     def _refresh_tool_icons(self):
         for key, button in self.tool_buttons.items():
             icon_name = self._tool_icon_names.get(key)
             if icon_name:
-                button.setIcon(line_icon(icon_name, ACTIVE_ICON_COLOR if button.isChecked() else ICON_COLOR))
-                button.setIconSize(QSize(16, 16))
+                button.setIcon(line_icon(icon_name, DOCK_ACCENT if button.isChecked() else DOCK_ICON))
+                button.setIconSize(QSize(22, 22))
         overflow_active = self.tool in _OVERFLOW_TOOL_LABELS
         self.more_button.setProperty('activeTool', overflow_active)
         self.more_button.style().unpolish(self.more_button)
@@ -719,13 +739,13 @@ class SelectionOverlay(QWidget):
     def _refresh_mode_button(self):
         label, icon_name, desc = _MODE_META[self.mode]
         self.mode_button.setText(label)
-        self.mode_button.setIcon(line_icon(icon_name, ACTIVE_ICON_COLOR if self.mode_button.isEnabled() else MUTED_ICON_COLOR))
+        self.mode_button.setIcon(line_icon(icon_name, DOCK_ICON if self.mode_button.isEnabled() else MUTED_ICON_COLOR))
         self.mode_button.setIconSize(QSize(15, 15))
         self.mode_button.setToolTip(f'当前模式：{label}（{desc}）· 点击切换')
         for key, action in self.mode_actions.items():
             action.setChecked(key == self.mode)
             _, m_icon, _ = _MODE_META[key]
-            action.setIcon(line_icon(m_icon, ACTIVE_ICON_COLOR if key == self.mode else ICON_COLOR))
+            action.setIcon(line_icon(m_icon, DOCK_ACCENT if key == self.mode else DOCK_ICON))
 
     def refresh_toolbar(self):
         if not hasattr(self, 'hint_label'):
@@ -884,16 +904,17 @@ class SelectionOverlay(QWidget):
         self.primary_rows_layout.invalidate()
 
     def _apply_density(self, compact: bool, available: int):
-        icon_w = 26 if compact else 28
-        for button in (*self.tool_buttons.values(), self.undo_button, self.more_button, self.cancel_button):
-            button.setFixedSize(icon_w, 28)
+        icon_w = 28 if compact else 38
+        for button in (*self.tool_buttons.values(), self.undo_button, self.more_button,
+                       self.save_button, self.pin_button, self.cancel_button):
+            button.setFixedSize(icon_w, 36)
         for button in self.color_buttons:
             button.setFixedSize(16 if compact else 18, 16 if compact else 18)
         for caption, title, spin in self.style_groups:
             caption.setText(title[0] if compact else title)
             spin.setFixedWidth(44 if compact else 54)
         self.style_hint.setVisible(not compact and available >= 760)
-        self.action_layout.setSpacing(2 if compact else 3)
+        self.action_layout.setSpacing(2 if compact else 4)
         self.primary_rows_layout.setContentsMargins(6 if compact else 7, 5, 6 if compact else 7, 5)
 
     def _measure_primary_width(self):
@@ -1363,8 +1384,8 @@ class SelectionOverlay(QWidget):
                 if not vis.isEmpty():
                     vis_src = QRectF(vis.x() * sx, vis.y() * sy, vis.width() * sx, vis.height() * sy)
                     p.drawPixmap(vis, self._bright_pixmap, vis_src)
-                p.setPen(QPen(QColor('#6366f1'), 2.0))
-                p.setBrush(QColor(99, 102, 241, 18))
+                p.setPen(QPen(QColor(SELECTION_COLOR), 2.0))
+                p.setBrush(QColor(89, 191, 255, 18))
                 p.drawRect(hr)
                 p.setFont(self._win_badge_font)
                 pixels = selection_pixels(self.image, hr, self.size())
@@ -1373,10 +1394,10 @@ class SelectionOverlay(QWidget):
                 bx = max(8, min(self.width() - tw - 8, hr.left() + 8))
                 by = max(8, hr.top() - 32 if hr.top() >= 40 else hr.top() + 8)
                 badge = QRectF(bx, by, tw, 24)
-                p.setPen(QPen(QColor(99, 102, 241, 56), 1))
-                p.setBrush(QColor(251, 251, 255, 244))
+                p.setPen(QPen(QColor(BADGE_EDGE), 1))
+                p.setBrush(QColor(BADGE_FILL))
                 p.drawRoundedRect(badge, 7, 7)
-                p.setPen(QColor('#1e1b4b'))
+                p.setPen(QColor(DOCK_ICON))
                 p.drawText(badge, Qt.AlignmentFlag.AlignCenter, tag)
 
         if self.start is not None:
@@ -1459,10 +1480,10 @@ class SelectionOverlay(QWidget):
                 bx = max(8, min(self.width() - badge_width - 8, r.left()))
                 by = max(8, min(self.height() - badge_height - 8, r.top() - 34))
                 badge = QRectF(bx, by, badge_width, badge_height)
-            p.setPen(QPen(QColor(99, 102, 241, 56), 1))
-            p.setBrush(QColor(251, 251, 255, 244))
+            p.setPen(QPen(QColor(BADGE_EDGE), 1))
+            p.setBrush(QColor(BADGE_FILL))
             p.drawRoundedRect(badge, 7, 7)
-            p.setPen(QColor('#1e1b4b'))
+            p.setPen(QColor(DOCK_ICON))
             p.drawText(badge, Qt.AlignmentFlag.AlignCenter, text)
 
         paint_panel_shadows(p, (self.primary_capsule, self.style_bar, self.error_banner), self)
@@ -1506,8 +1527,8 @@ class SelectionOverlay(QWidget):
         y = max(8, y)
 
         box = QRectF(x, y, box_w, box_h)
-        p.setPen(QPen(QColor(99, 102, 241, 62), 1))
-        p.setBrush(QColor(251, 251, 255, 246))
+        p.setPen(QPen(QColor(BADGE_EDGE), 1))
+        p.setBrush(QColor(BADGE_FILL))
         p.drawRoundedRect(box, 10, 10)
 
         cell = 14
@@ -1522,7 +1543,7 @@ class SelectionOverlay(QWidget):
                 p.drawRect(QRectF(grid_x + (dx + 3) * cell, grid_y + (dy + 3) * cell, cell, cell))
 
         p.setBrush(Qt.BrushStyle.NoBrush)
-        p.setPen(QPen(QColor('#6366f1'), 1.8))
+        p.setPen(QPen(QColor(SELECTION_COLOR), 1.8))
         p.drawRect(QRectF(grid_x + 3 * cell, grid_y + 3 * cell, cell, cell))
 
         p.setPen(QPen(QColor(30, 27, 75, 45), 1))
@@ -1533,13 +1554,13 @@ class SelectionOverlay(QWidget):
         font.setPixelSize(10 if self.color_format == 'rgb' else 11)
         font.setBold(True)
         p.setFont(font)
-        p.setPen(QColor('#1e1b4b'))
+        p.setPen(QColor(DOCK_ICON))
         p.drawText(QRectF(x + 25, grid_y + cell * 7 + 5, box_w - 30, 18), Qt.AlignmentFlag.AlignVCenter, color_text)
 
         font.setBold(False)
         font.setPixelSize(9)
         p.setFont(font)
-        p.setPen(QColor('#6b7280'))
+        p.setPen(QColor('#c4d5eb'))
         p.drawText(QRectF(x + 6, grid_y + cell * 7 + 24, box_w - 12, 15), Qt.AlignmentFlag.AlignCenter, 'C 复制 · Shift 切格式')
 
     def mousePressEvent(self, event):
@@ -1564,7 +1585,7 @@ class SelectionOverlay(QWidget):
             return
         self.mode_menu.close()
         self.more_menu.close()
-        self._click_candidate_window = self.hovered_window if self.start is None else None
+        self._click_candidate_window = self._window_at(point) if self.start is None else None
         self.hover_pos = None
         self.hovered_window = None
         self._drag_moved = False

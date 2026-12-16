@@ -1,8 +1,8 @@
 import json
 import unittest
 from types import SimpleNamespace
-from PySide6.QtCore import QPoint, QPointF, QRect, Qt
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, Qt
+from PySide6.QtGui import QColor, QEnterEvent, QImage, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 from tests.capture_fixture import TempFixture as Fixture
@@ -54,7 +54,7 @@ class SnapFlowFeaturesTests(Fixture):
             pin.set_zoom(2.0)
             self.assertEqual(pin.zoom, 2.0)
             pin.set_zoom(10.0)
-            self.assertEqual(pin.zoom, 3.0)
+            self.assertEqual(pin.zoom, 5.0)
             pin.set_opacity_level(0.5)
             self.assertEqual(pin.opacity_level, 0.5)
             pin.set_opacity_level(0.05)
@@ -67,6 +67,56 @@ class SnapFlowFeaturesTests(Fixture):
             controller.shutdown()
             window.close()
             self.app.processEvents()
+
+    def test_pin_wheel_trackpad_and_ctrl_keep_cursor_anchor(self):
+        image = QImage(400, 200, QImage.Format.Format_RGB32)
+        image.fill(QColor('orange'))
+        pin = PinnedImageWindow(image, target_rect=QRect(120, 120, 400, 200))
+        self.addCleanup(pin.close)
+        pin.show()
+        self.app.processEvents()
+        anchor = QPointF(110, 60)
+        original = pin.mapToGlobal(anchor)
+        for pixels, angle, modifier in [(0, 120, Qt.KeyboardModifier.NoModifier),
+                                        (100, 0, Qt.KeyboardModifier.ControlModifier),
+                                        (0, -120, Qt.KeyboardModifier.AltModifier)]:
+            wheel = QWheelEvent(pin.mapFromGlobal(original), original, QPoint(0, pixels),
+                                QPoint(0, angle), Qt.MouseButton.NoButton, modifier,
+                                Qt.ScrollPhase.ScrollUpdate, False)
+            QApplication.sendEvent(pin, wheel)
+            self.assertTrue(wheel.isAccepted())
+        self.assertAlmostEqual(pin.zoom, 1.21)
+        self.assertAlmostEqual(pin.opacity_level, .92)
+        self.assertLessEqual((pin.mapToGlobal(QPointF(131, 70.5)) - original).manhattanLength(), 1)
+        pin.activateWindow()
+        self.app.processEvents()
+        QTest.keyClick(pin, Qt.Key.Key_0, Qt.KeyboardModifier.ControlModifier)
+        self.assertEqual(pin.zoom, 1)
+        self.assertAlmostEqual(pin.opacity_level, .92)
+        self.assertEqual(pin.image, image)
+
+    def test_pin_visible_controls_and_small_screenshot_aspect_ratio(self):
+        image = QImage(600, 240, QImage.Format.Format_RGB32)
+        image.fill(QColor('blue'))
+        pin = PinnedImageWindow(image, target_rect=QRect(40, 40, 600, 240))
+        self.addCleanup(pin.close)
+        pin.show()
+        self.app.processEvents()
+        # Offscreen Qt may leave the virtual cursor on another test's window.
+        point = QPointF(100, 80)
+        QApplication.sendEvent(pin, QEnterEvent(point, point, pin.mapToGlobal(point)))
+        self.assertTrue(pin.zoom_bar.isVisible())
+        QTest.mouseClick(pin.zoom_in, Qt.MouseButton.LeftButton)
+        self.assertEqual(pin.zoom_reset.text(), '110%')
+        QTest.mouseClick(pin.zoom_out, Qt.MouseButton.LeftButton)
+        self.assertEqual(pin.zoom, 1)
+        pin.set_zoom(.2)
+        self.assertEqual(pin.size().toTuple(), (140, 68))
+        pin.set_zoom(1.5)
+        QTest.mouseClick(pin.zoom_reset, Qt.MouseButton.LeftButton)
+        self.assertEqual(pin.size().toTuple(), (620, 260))
+        QApplication.sendEvent(pin, QEvent(QEvent.Type.Leave))
+        self.assertFalse(pin.zoom_bar.isVisible())
 
     def test_step_badges_and_translucent_highlighter_render_and_undo(self):
         image = QImage(320, 220, QImage.Format.Format_ARGB32)

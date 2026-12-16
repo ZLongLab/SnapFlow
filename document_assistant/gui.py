@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 from datetime import datetime
 from pathlib import Path
 
@@ -881,6 +882,8 @@ class MainWindow(QMainWindow):
         self.refresh_recent(hotkey=hotkey, hotkey_active=active)
 
     def refresh_recent(self, _checked=False, *, hotkey=None, hotkey_active=None):
+        if self._gallery_cards:
+            self.gallery_layout.setRowStretch((len(self._gallery_cards) + 2) // 3, 0)
         self._gallery_cards = []
         self.empty_title = None
         while self.gallery_layout.count():
@@ -904,22 +907,23 @@ class MainWindow(QMainWindow):
             entries = CaptureHistory(self.home).entries()
         else:
             directory = self._directory_path or Path(self._configured_settings()["directory"]).resolve()
-            if directory.is_dir():
-                try:
-                    for child in directory.iterdir():
-                        if not child.is_file():
-                            continue
-                        ext = child.suffix.lower()
-                        if ext not in (".png", ".jpg", ".jpeg", ".mp4"):
-                            continue
-                        if self.current_filter == "image" and ext == ".mp4":
-                            continue
-                        if self.current_filter == "video" and ext != ".mp4":
-                            continue
-                        stat = child.stat()
-                        entries.append((stat.st_mtime, stat.st_size, child))
-                except OSError:
-                    entries = []
+            try:
+                for child in directory.iterdir():
+                    ext = child.suffix.lower()
+                    if ext not in (".png", ".jpg", ".jpeg", ".mp4"):
+                        continue
+                    if self.current_filter == "image" and ext == ".mp4":
+                        continue
+                    if self.current_filter == "video" and ext != ".mp4":
+                        continue
+                    try:
+                        info = child.stat()
+                    except OSError:
+                        continue
+                    if stat.S_ISREG(info.st_mode):
+                        entries.append((info.st_mtime, info.st_size, child))
+            except OSError:
+                pass
             entries.sort(key=lambda item: item[0], reverse=True)
 
         items = entries if is_history else entries[:18]

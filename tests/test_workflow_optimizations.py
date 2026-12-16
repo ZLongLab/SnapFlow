@@ -66,6 +66,16 @@ class WorkflowOptimizationTests(Fixture):
         self.assertEqual(len(copied), 1)
         self.assertEqual(copied[0].width(), 540)
 
+    def test_first_click_snaps_at_press_position_with_no_prior_mouse_move(self):
+        first, second = QRectF(20, 70, 160, 180), QRectF(360, 140, 220, 190)
+        overlay = self._overlay(window_rects=[first, second])
+        for stale_hover in (None, first):
+            with self.subTest(previous_hover=stale_hover):
+                overlay.reset_selection()
+                overlay.hovered_window = stale_hover
+                QTest.mouseClick(overlay, Qt.MouseButton.LeftButton, pos=second.center().toPoint())
+                self.assertEqual(overlay.selection_rect(), second)
+
     def test_tiered_right_click_escape_text_and_single_key_shortcuts(self):
         overlay = self._overlay()
         cancelled = []

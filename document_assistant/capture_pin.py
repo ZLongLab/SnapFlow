@@ -2,17 +2,17 @@
 from __future__ import annotations
 
 from pathlib import Path
-from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
-from PySide6.QtWidgets import QApplication, QMenu, QWidget
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QCursor, QImage, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
+from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QMenu, QPushButton, QWidget
 
 PIN_MENU_QSS = """
 QMenu {
-    background:#141a26; color:#e6eef8; border:1px solid rgba(155,200,235,50);
+    background:#14263d; color:#e4edf8; border:1px solid #405b79;
     border-radius:10px; padding:6px; font-family:'Microsoft YaHei UI'; font-size:12px;
 }
 QMenu::item { padding:7px 16px; border-radius:6px; }
-QMenu::item:selected { background:#2563eb; color:#ffffff; }
+QMenu::item:selected { background:#284d70; color:#ffffff; }
 QMenu::separator { height:1px; background:rgba(155,200,235,30); margin:4px 8px; }
 """
 
@@ -41,7 +41,40 @@ class PinnedImageWindow(QWidget):
         self._drag_offset = None
         self._hovered = False
         self.compact = False
-        self._expanded_pos = None
+        self.zoom_bar = QFrame(self)
+        self.zoom_bar.setObjectName('zoomBar')
+        self.zoom_bar.setStyleSheet("""
+            QFrame#zoomBar {
+                background:rgba(16,34,57,232); border:1px solid rgba(164,210,255,84);
+                border-radius:12px;
+            }
+            QPushButton { color:#f0f7ff; font:18px "Segoe UI"; border:0; border-radius:8px; }
+            QPushButton#ratio { color:#99dfff; font:600 12px "Segoe UI"; }
+            QPushButton:hover { background:rgba(203,229,255,32); }
+            QPushButton:pressed { background:rgba(101,187,255,55); }
+            QPushButton:disabled { color:#8598ac; }
+        """)
+        row = QHBoxLayout(self.zoom_bar)
+        row.setContentsMargins(3, 3, 3, 3)
+        row.setSpacing(1)
+
+        def control(text, width, label, callback):
+            button = QPushButton(text, self.zoom_bar)
+            button.setFixedSize(width, 26)
+            button.setToolTip(label)
+            button.setAccessibleName(label)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            button.clicked.connect(callback)
+            row.addWidget(button)
+            return button
+
+        self.zoom_out = control('−', 28, '缩小 (Ctrl+−)', lambda: self._zoom_from_bar(1 / 1.1))
+        self.zoom_reset = control('100%', 48, '恢复原始大小 (Ctrl+0)', lambda: self.set_zoom(1))
+        self.zoom_reset.setObjectName('ratio')
+        self.zoom_in = control('+', 28, '放大 (Ctrl++)', lambda: self._zoom_from_bar(1.1))
+        self.zoom_bar.setFixedSize(row.sizeHint())
+        self.zoom_bar.hide()
 
         self._hud_timer = QTimer(self)
         self._hud_timer.setSingleShot(True)
@@ -60,11 +93,10 @@ class PinnedImageWindow(QWidget):
             rect = QRectF(target_rect)
             # Match the selected region size 1:1 on screen without inflating on high-DPI displays.
             if rect.width() >= 2 and rect.height() >= 2:
-                self._base_override = (max(48, round(rect.width())), max(48, round(rect.height())))
+                self._base_override = (round(rect.width()), round(rect.height()))
             else:
                 self._base_override = None
-            w = max(60, round(self._base_logical_size()[0] * self.zoom)) + _MARGIN * 2
-            h = max(60, round(self._base_logical_size()[1] * self.zoom)) + _MARGIN * 2
+            w, h = self._window_size()
             x = round(rect.left()) - _MARGIN
             y = round(rect.top()) - _MARGIN
             if area:
@@ -76,10 +108,15 @@ class PinnedImageWindow(QWidget):
             if area:
                 fit = min(1.0, (area.width() - 80) / max(1, base_w), (area.height() - 80) / max(1, base_h))
                 if fit < 1.0:
-                    self.zoom = max(0.25, fit)
+                    self.zoom = max(0.05, fit)
             self._apply_geometry(center_in=area)
 
-        for seq, fn in (('Escape', self.close), ('Ctrl+C', self.copy), ('Ctrl+S', self.save)):
+        self._refresh_zoom_bar()
+        for seq, fn in (('Escape', self.close), ('Ctrl+C', self.copy), ('Ctrl+S', self.save),
+                        ('Ctrl++', lambda: self.set_zoom(self.zoom * 1.1)),
+                        ('Ctrl+=', lambda: self.set_zoom(self.zoom * 1.1)),
+                        ('Ctrl+-', lambda: self.set_zoom(self.zoom / 1.1)),
+                        ('Ctrl+0', lambda: self.set_zoom(1))):
             sc = QShortcut(QKeySequence(seq), self)
             sc.activated.connect(fn)
 
@@ -87,25 +124,53 @@ class PinnedImageWindow(QWidget):
         if getattr(self, '_base_override', None):
             return self._base_override
         dpr = getattr(self, '_dpr', 1.0)
-        return max(48, round(self.image.width() / dpr)), max(48, round(self.image.height() / dpr))
+        return max(1, round(self.image.width() / dpr)), max(1, round(self.image.height() / dpr))
 
-    def _apply_geometry(self, center_in=None):
+    def _window_size(self):
+        return tuple(max(1, round(side * self.zoom)) + 2 * _MARGIN
+                     for side in self._base_logical_size())
+
+    def _refresh_zoom_bar(self):
+        bar = self.zoom_bar
+        # A large or long pin can extend beyond the desktop.
+        visible = self.rect().adjusted(_MARGIN, _MARGIN, -_MARGIN, -_MARGIN)
+        screen = QApplication.screenAt(QCursor.pos())
+        if screen:
+            region = screen.availableGeometry().translated(-self.geometry().topLeft())
+            if visible.intersects(region):
+                visible = visible.intersected(region)
+        bar.move(visible.x() + (visible.width() - bar.width()) // 2,
+                 visible.bottom() - bar.height() - 5)
+        self.zoom_reset.setText(f'{round(self.zoom * 100)}%')
+        self.zoom_out.setEnabled(self.zoom > 0.05)
+        self.zoom_in.setEnabled(self.zoom < 5)
+        bar.setVisible(self._hovered and not self.compact and self._drag_offset is None
+                       and visible.width() >= bar.width() + 8 and visible.height() >= 60)
+
+    def _zoom_from_bar(self, factor):
+        # Keep the controls under the pointer for repeated clicks.
+        self.set_zoom(self.zoom * factor, QPointF(self.width() / 2, self.height() - _MARGIN))
+
+    def _apply_geometry(self, center_in=None, anchor=None):
         if self.compact:
             side = _COMPACT_SIZE + _MARGIN * 2
             pos = self.geometry().topLeft()
             self.setGeometry(pos.x(), pos.y(), side, side)
+            self._refresh_zoom_bar()
             self.update()
             return
-        bw, bh = self._base_logical_size()
-        w = max(60, round(bw * self.zoom)) + _MARGIN * 2
-        h = max(60, round(bh * self.zoom)) + _MARGIN * 2
+        w, h = self._window_size()
         if center_in is not None:
             x = center_in.x() + (center_in.width() - w) // 2
             y = center_in.y() + (center_in.height() - h) // 2
             self.setGeometry(x, y, w, h)
         else:
-            old = self.geometry().center()
-            self.setGeometry(old.x() - w // 2, old.y() - h // 2, w, h)
+            anchor = anchor or QPointF(self.width() / 2, self.height() / 2)
+            fx = min(1, max(0, (anchor.x() - _MARGIN) / max(1, self.width() - 2 * _MARGIN)))
+            fy = min(1, max(0, (anchor.y() - _MARGIN) / max(1, self.height() - 2 * _MARGIN)))
+            self.setGeometry(self.x() + round((self.width() - w) * fx),
+                             self.y() + round((self.height() - h) * fy), w, h)
+        self._refresh_zoom_bar()
         self.update()
 
     def _show_hud(self, text: str):
@@ -120,25 +185,22 @@ class PinnedImageWindow(QWidget):
     def toggle_compact(self):
         """Double-click folds pin into a tiny corner badge instead of accidentally destroying it."""
         if not self.compact:
-            self._expanded_pos = self.geometry().topLeft()
             self.compact = True
             self._apply_geometry()
             self._show_hud('已收起')
         else:
             self.compact = False
-            bw, bh = self._base_logical_size()
-            w = max(60, round(bw * self.zoom)) + _MARGIN * 2
-            h = max(60, round(bh * self.zoom)) + _MARGIN * 2
+            w, h = self._window_size()
             pos = self.geometry().topLeft()
             self.setGeometry(pos.x(), pos.y(), w, h)
+            self._refresh_zoom_bar()
             self._show_hud(f'{round(self.zoom * 100)}%')
             self.update()
 
-    def set_zoom(self, value: float):
-        if self.compact:
-            self.compact = False
-        self.zoom = max(0.25, min(3.0, float(value)))
-        self._apply_geometry()
+    def set_zoom(self, value: float, anchor=None):
+        self.compact = False
+        self.zoom = max(0.05, min(5.0, float(value)))
+        self._apply_geometry(anchor=anchor)
         self._show_hud(f'{round(self.zoom * 100)}%')
 
     def set_opacity_level(self, value: float):
@@ -226,14 +288,14 @@ class PinnedImageWindow(QWidget):
 
         # Subtle cool glow border so an in-place 1:1 pin stands out clearly from underlying windows
         p.setBrush(Qt.BrushStyle.NoBrush)
-        border_color = QColor(96, 165, 250, 210) if self._hovered else QColor(147, 197, 253, 125)
+        border_color = QColor(89, 191, 255, 222) if self._hovered else QColor(152, 206, 255, 120)
         p.setPen(QPen(border_color, 1.6 if self._hovered else 1.2))
         p.drawRoundedRect(content.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
 
-        if self.hud_text:
+        if self.hud_text and not (self.zoom_bar.isVisible() and self.hud_text == self.zoom_reset.text()):
             metrics = p.fontMetrics()
             tw = min(self.width() - 16, metrics.horizontalAdvance(self.hud_text) + 22)
-            pill = QRectF((self.width() - tw) / 2, content.bottom() - 32, tw, 24)
+            pill = QRectF((self.width() - tw) / 2, max(0, content.center().y() - 12), tw, 24)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(12, 18, 30, 220))
             p.drawRoundedRect(pill, 12, 12)
@@ -243,11 +305,13 @@ class PinnedImageWindow(QWidget):
 
     def enterEvent(self, event):
         self._hovered = True
+        self._refresh_zoom_bar()
         self.update()
         super().enterEvent(event)
 
     def leaveEvent(self, event):
         self._hovered = False
+        self._refresh_zoom_bar()
         self.update()
         super().leaveEvent(event)
 
@@ -258,6 +322,7 @@ class PinnedImageWindow(QWidget):
             return
         if event.button() == Qt.MouseButton.LeftButton:
             self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            self._refresh_zoom_bar()
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
             event.accept()
 
@@ -269,6 +334,7 @@ class PinnedImageWindow(QWidget):
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
             self._drag_offset = None
+            self._refresh_zoom_bar()
             self.unsetCursor()
 
     def mouseDoubleClickEvent(self, event):
@@ -276,14 +342,14 @@ class PinnedImageWindow(QWidget):
             self.toggle_compact()
 
     def wheelEvent(self, event):
-        delta = event.angleDelta().y()
-        if not delta:
+        steps = event.angleDelta().y() / 120.0 or event.pixelDelta().y() / 100.0
+        if not steps:
+            event.ignore()
             return
-        steps = delta / 120.0
-        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+        if event.modifiers() & Qt.KeyboardModifier.AltModifier:
             self.set_opacity_level(self.opacity_level + steps * 0.08)
         else:
-            self.set_zoom(self.zoom * (1.1 ** steps))
+            self.set_zoom(self.zoom * (1.1 ** max(-32, min(32, steps))), event.position())
         event.accept()
 
     def contextMenuEvent(self, event):
@@ -295,7 +361,12 @@ class PinnedImageWindow(QWidget):
             menu.addAction('二次标注…', self.open_edit)
         menu.addAction('保存 PNG (Ctrl+S)', self.save)
         menu.addAction('展开贴图 (双击)' if self.compact else '收起为缩略图 (双击)', self.toggle_compact)
-        menu.addAction('还原原始尺寸', self.reset_view)
+        menu.addSeparator()
+        menu.addAction('放大 (Ctrl++)', lambda: self.set_zoom(self.zoom * 1.1))
+        menu.addAction('缩小 (Ctrl+−)', lambda: self.set_zoom(self.zoom / 1.1))
+        menu.addAction('恢复原始大小 (Ctrl+0)', lambda: self.set_zoom(1))
+        menu.addAction('重置大小与透明度', self.reset_view)
         menu.addSeparator()
         menu.addAction('关闭贴图 (Esc / 中键)', self.close)
         menu.exec(event.globalPos())
+        menu.deleteLater()

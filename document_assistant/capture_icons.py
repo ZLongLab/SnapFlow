@@ -6,6 +6,7 @@ from PySide6.QtSvg import QSvgRenderer
 MUTED = "#596574"
 
 PATHS = {
+    'download': '<path d="M12 2v13m-5-5 5 5 5-5M6 7H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-2"/>',
     'close': '<path d="m6 6 12 12M18 6 6 18"/>',
     'redo': '<path d="m16 5 5 5-5 5M21 10H10a6 6 0 0 0 0 12"/>',
     'mask': '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 4v16m4-16v16m4-16v16M4 8h16M4 12h16M4 16h16"/>',
